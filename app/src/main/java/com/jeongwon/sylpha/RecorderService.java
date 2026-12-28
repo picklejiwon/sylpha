@@ -84,7 +84,8 @@ public class RecorderService extends Service {
                 @Override
                 public void onSharedPreferenceChanged(SharedPreferences sharedPreferences, String key) {
                     if (Prefs.KEY_SENSITIVITY.equals(key) || Prefs.KEY_OFFSET_DB.equals(key)
-                            || Prefs.KEY_HANGOVER_MS.equals(key) || Prefs.KEY_PREROLL_MS.equals(key)) {
+                            || Prefs.KEY_HANGOVER_MS.equals(key) || Prefs.KEY_PREROLL_MS.equals(key)
+                            || Prefs.KEY_MAX_SEGMENT_MIN.equals(key)) {
                         final VadProcessor.Config cfg = Prefs.buildVadConfig(getApplicationContext());
                         mainHandler.post(new Runnable() {
                             @Override
@@ -634,7 +635,8 @@ public class RecorderService extends Service {
 
     private boolean openEncoderAt(long startMs) {
         String day = Formats.dayKey(startMs);
-        File dir = StorageManager.dayDir(this, day);
+        // 기본 저장소: 날짜 폴더 그대로 · SAF 선택 폴더: 캐시 임시 폴더에 인코딩 후 publishAudio()로 복사
+        File dir = StorageManager.encoderDir(this, day);
         String base = Formats.fileStamp(startMs);
         int bitrate = Prefs.getBitrateBps(this);
         boolean preferOpus = !Prefs.isOpusUnavailable(this);
@@ -710,8 +712,15 @@ public class RecorderService extends Service {
         try {
             long bytes = enc.finish();
             if (bytes > 0) {
-                StorageManager.appendSpeech(this, day, start, endMs, enc.getFile().getName(),
-                        enc.getCodecKey(), enc.getBitrateBps(), bytes);
+                // SAF 선택 폴더 모드면 여기서 선택 폴더로 복사·검증한다(기본 저장소는 이미 제자리 → 항상 true).
+                if (StorageManager.publishAudio(this, day, enc.getFile())) {
+                    StorageManager.appendSpeech(this, day, start, endMs, enc.getFile().getName(),
+                            enc.getCodecKey(), enc.getBitrateBps(), bytes);
+                } else {
+                    long now = System.currentTimeMillis();
+                    StorageManager.appendStatus(this, day, now, "storage_error",
+                            "선택 폴더에 저장 실패 — 임시 파일 보관: " + enc.getFile().getName());
+                }
             } else {
                 enc.abort();
             }

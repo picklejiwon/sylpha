@@ -87,7 +87,7 @@ public class MainActivity extends Activity {
         daysContainer = findViewById(R.id.days_container);
         pathText = findViewById(R.id.path_text);
 
-        pathText.setText("저장 위치: " + StorageManager.root(this).getAbsolutePath());
+        pathText.setText(StorageManager.activePathDescription(this));
 
         findViewById(R.id.btn_settings).setOnClickListener(new View.OnClickListener() {
             @Override
@@ -109,6 +109,14 @@ public class MainActivity extends Activity {
                 onPauseClick();
             }
         });
+
+        // 백업 예약 재장전(재부팅 후 앱을 열 때 다시 잡힘) — 대상이 모두 OFF면 아무것도 등록하지 않는다.
+        BackupScheduler.reschedule(this);
+        // 자동 업데이트 확인은 토글이 ON일 때만(기본 OFF → 통신 없음).
+        Updater.maybeAutoCheck(this);
+        if (StorageManager.safPermissionLost(this)) {
+            Toast.makeText(this, "선택한 저장 폴더의 권한이 만료되어 기본 저장소로 기록합니다. 설정에서 폴더를 다시 선택하세요.", Toast.LENGTH_LONG).show();
+        }
     }
 
     @Override
@@ -117,6 +125,7 @@ public class MainActivity extends Activity {
         uiHandler.removeCallbacks(poll);
         tick = 0;
         lastDaysTick = -100;
+        pathText.setText(StorageManager.activePathDescription(this));
         uiHandler.post(poll);
     }
 

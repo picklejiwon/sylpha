@@ -7,8 +7,13 @@ import android.content.Intent;
 import android.media.MediaPlayer;
 import android.net.Uri;
 import android.os.Bundle;
+import android.text.InputFilter;
+import android.text.InputType;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.CheckBox;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -23,10 +28,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.util.List;
+import java.util.Map;
 
 /**
- * 날짜 상세 화면 — 그 날의 말소리 구간 목록(재생·공유·삭제)과
- * index.jsonl/ZIP 내보내기.
+ * 날짜 상세 화면 — 그 날의 말소리 구간 목록(재생·공유·삭제·메모/북마크)과
+ * index.jsonl/ZIP 내보내기. 기본 저장소와 SAF 선택 폴더 모두에서 동작한다.
  */
 public class DayDetailActivity extends Activity {
 
@@ -106,9 +112,11 @@ public class DayDetailActivity extends Activity {
         detailStats.setText("말소리 " + Formats.formatDuration(ds.speechMs)
                 + " · 구간 " + ds.speechCount + "개 · " + Formats.formatBytes(ds.totalBytes)
                 + "\n무음(타임스탬프만 기록) " + Formats.formatDuration(ds.silenceMs)
-                + " · 무음 이벤트 " + ds.silenceCount + "건");
+                + " · 무음 이벤트 " + ds.silenceCount + "건"
+                + (StorageManager.safActive(this) ? "\n저장 폴더: " + Prefs.getStorageLabel(this) : ""));
 
         List<JSONObject> segs = StorageManager.readSpeechSegments(this, day);
+        Map<String, StorageManager.Note> notes = StorageManager.readNotes(this, day);
         segmentsContainer.removeAllViews();
         segmentsEmpty.setVisibility(segs.isEmpty() ? View.VISIBLE : View.GONE);
 
@@ -124,18 +132,35 @@ public class DayDetailActivity extends Activity {
             int br = o.optInt("bitrate_bps");
             final int index = i + 1;
 
+            final StorageManager.Note note = notes.get(file);
+            boolean bookmarked = note != null && note.bookmark;
+            String memo = note != null ? note.note : "";
+
             View row = inflater.inflate(R.layout.item_segment, segmentsContainer, false);
             TextView segTitle = row.findViewById(R.id.seg_title);
             TextView segMeta = row.findViewById(R.id.seg_meta);
             TextView segPlay = row.findViewById(R.id.seg_play);
             TextView segShare = row.findViewById(R.id.seg_share);
             TextView segDelete = row.findViewById(R.id.seg_delete);
+            TextView segNoteBtn = row.findViewById(R.id.seg_note_btn);
+            TextView segNote = row.findViewById(R.id.seg_note);
 
-            segTitle.setText("#" + index + " · " + Formats.clock(startMs) + " – " + Formats.clock(endMs)
+            segTitle.setText((bookmarked ? "★ " : "") + "#" + index + " · " + Formats.clock(startMs) + " – " + Formats.clock(endMs)
                     + " · " + Formats.formatDurationPrecise(durMs));
             segMeta.setText(Prefs.codecLabel(codec, br) + " · " + Formats.formatBytes(bytes) + " · " + file);
             if (file.equals(playingFile)) segPlay.setText("■ 정지");
             else segPlay.setText("▶ 재생");
+
+            if (bookmarked || !memo.isEmpty()) {
+                segNote.setVisibility(View.VISIBLE);
+                String prefix = bookmarked ? "★ 북마크" : "";
+                if (!memo.isEmpty()) prefix = prefix.isEmpty() ? "📝 " + memo : prefix + " · 📝 " + memo;
+                segNote.setText(prefix);
+                segNoteBtn.setText("메모 수정");
+            } else {
+                segNote.setVisibility(View.GONE);
+                segNoteBtn.setText("★ 메모/북마크");
+            }
 
             segPlay.setOnClickListener(new View.OnClickListener() {
                 @Override
@@ -161,6 +186,12 @@ public class DayDetailActivity extends Activity {
                     confirmDelete(file, durMs, index);
                 }
             });
+            segNoteBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    editNote(file, index, bookmarked, memo);
+                }
+            });
             segmentsContainer.addView(row);
         }
     }
@@ -169,14 +200,9 @@ public class DayDetailActivity extends Activity {
 
     private void startPlayback(String file) {
         stopPlayback();
-        File f = new File(StorageManager.dayDir(this, day), file);
-        if (!f.exists()) {
-            Toast.makeText(this, "파일이 없습니다", Toast.LENGTH_SHORT).show();
-            return;
-        }
         try {
             final MediaPlayer mp = new MediaPlayer();
-            mp.setDataSource(f.getAbsolutePath());
+            StorageManager.setMediaDataSource(this, day, file, mp);
             mp.setOnCompletionListener(new MediaPlayer.OnCompletionListener() {
                 @Override
                 public void onCompletion(MediaPlayer m) {
@@ -217,16 +243,57 @@ public class DayDetailActivity extends Activity {
         }
     }
 
+    // ------------------------------------------------------------------ 메모·북마크
+
+    private void editNote(final String file, final int index, boolean bookmarked, String memo) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        int pad = (int) (20 * getResources().getDisplayMetrics().density);
+        box.setPadding(pad, pad / 2, pad, 0);
+
+        final CheckBox cb = new CheckBox(this);
+        cb.setText("★ 북마크");
+        cb.setChecked(bookmarked);
+        box.addView(cb, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final EditText et = new EditText(this);
+        et.setHint("메모 (예: 회의 내용, 나중에 찾을 구간)");
+        et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        et.setMinLines(2);
+        et.setFilters(new InputFilter[]{new InputFilter.LengthFilter(500)});
+        et.setText(memo == null ? "" : memo);
+        box.addView(et, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        new AlertDialog.Builder(this)
+                .setTitle("#" + index + " 구간 메모·북마크")
+                .setMessage("메모는 index.jsonl을 건드리지 않고 같은 폴더의 notes.jsonl에 따로 저장되며, ZIP 내보내기에도 함께 들어갑니다.")
+                .setView(box)
+                .setPositiveButton("저장", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        boolean saved = StorageManager.saveNote(DayDetailActivity.this, day, file,
+                                cb.isChecked(), et.getText().toString());
+                        Toast.makeText(DayDetailActivity.this, saved ? "메모를 저장했습니다" : "메모를 저장하지 못했습니다",
+                                Toast.LENGTH_SHORT).show();
+                        load();
+                    }
+                })
+                .setNeutralButton("지우기", new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        StorageManager.saveNote(DayDetailActivity.this, day, file, false, "");
+                        load();
+                    }
+                })
+                .setNegativeButton("취소", null)
+                .show();
+    }
+
     // ------------------------------------------------------------------ 구간 공유·삭제
 
     private void shareSegment(String file) {
-        File f = new File(StorageManager.dayDir(this, day), file);
-        if (!f.exists()) {
-            Toast.makeText(this, "파일이 없습니다", Toast.LENGTH_SHORT).show();
-            return;
-        }
         try {
-            Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", f);
+            Uri uri = StorageManager.shareableUri(this, day, file);
             Intent send = new Intent(Intent.ACTION_SEND);
             send.setType(StorageManager.mimeFor(file));
             send.putExtra(Intent.EXTRA_STREAM, uri);
@@ -257,12 +324,20 @@ public class DayDetailActivity extends Activity {
     // ------------------------------------------------------------------ 내보내기
 
     private void shareIndex() {
-        File f = StorageManager.indexFile(this, day);
-        if (!f.exists()) {
+        if (!StorageManager.fileExists(this, day, StorageManager.INDEX_FILE)) {
             Toast.makeText(this, "index.jsonl이 없습니다", Toast.LENGTH_SHORT).show();
             return;
         }
-        shareFile(f, "text/plain", day + " index.jsonl 공유");
+        try {
+            Uri uri = StorageManager.shareableUri(this, day, StorageManager.INDEX_FILE);
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_STREAM, uri);
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(send, day + " index.jsonl 공유"));
+        } catch (Exception e) {
+            Toast.makeText(this, "공유할 수 없습니다: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void shareZip() {

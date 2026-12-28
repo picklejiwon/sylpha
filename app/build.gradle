@@ -10,12 +10,12 @@ android {
         applicationId 'com.jeongwon.sylpha'
         minSdk 29
         targetSdk 34
-        versionCode 2
-        versionName '1.0.1'
+        versionCode 3
+        versionName '0.2.0'
     }
 
     buildFeatures {
-        // BuildConfig.VERSION_NAME — 설정 화면 버전 표시에 사용
+        // BuildConfig.VERSION_NAME — 설정 화면 버전 표시·업데이터 비교에 사용
         buildConfig true
     }
 
@@ -33,10 +33,13 @@ android {
 }
 
 dependencies {
-    // FileProvider(공유/내보내기) 용 최소 의존성 — 그 외에는 Android 표준 API(Java)만 사용합니다.
+    // FileProvider(공유/내보내기/업데이트 APK) · AndroidX Core 최소 의존성
     implementation 'androidx.core:core:1.13.1'
-    // 단위 테스트용 JUnit — APK에는 포함되지 않음
+    // SAF 선택 폴더(DocumentFile) 접근용
+    implementation 'androidx.documentfile:documentfile:1.0.1'
+    // 단위 테스트용 JUnit·org.json — APK에는 포함되지 않음
     testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
 }
 
 // 소스의 한글 문자열이 깨지지 않도록 UTF-8로 컴파일합니다.

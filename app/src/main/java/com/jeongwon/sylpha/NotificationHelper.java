@@ -85,7 +85,6 @@ public final class NotificationHelper {
                 .setSmallIcon(R.drawable.ic_stat_mic)
                 .setContentTitle(title)
                 .setContentText(text)
-                .setSubText("실파 · 로컬 음성 금고")
                 .setStyle(new Notification.BigTextStyle().bigText(text))
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)

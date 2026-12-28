@@ -8,8 +8,12 @@
     <files-path
         name="vault_internal"
         path="Sylpha/" />
-    <!-- 내보내기용 임시 ZIP -->
+    <!-- 내보내기·공유용 임시 ZIP 및 SAF 공유 복사본 -->
     <cache-path
         name="export"
         path="export/" />
+    <!-- 앱 내 업데이터가 내려받은 APK (cache/apk/) -->
+    <cache-path
+        name="apk"
+        path="apk/" />
 </paths>
