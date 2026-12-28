@@ -120,7 +120,7 @@ public final class BackupManager {
                 }
             }
             if (p.gdriveEnabled) {
-                notes.add("Google Drive: OAuth 미연결 스텁 — v0.2.0에서는 업로드하지 않음");
+                notes.add("Google Drive: OAuth 미연결 스텁 — 현재 버전에서는 업로드하지 않음");
             }
 
             UploadState state = loadState(ctx);

@@ -332,6 +332,9 @@ public class RecorderService extends Service {
             stopSelf();
             return;
         }
+        // v0.2.1: 녹음이 켜져 있음을 저장(재부팅 시 "녹음 다시 켜기" 알림 판단용) + 남아 있던 재부팅 알림 거둠
+        Prefs.setRecordingActive(this, true);
+        NotificationHelper.cancelBootResume(this);
         if (wakeLock != null && !wakeLock.isHeld()) {
             try { wakeLock.acquire(); } catch (Exception ignored) {}
         }
@@ -396,6 +399,8 @@ public class RecorderService extends Service {
         }
         long now = System.currentTimeMillis();
         StorageManager.appendStatus(this, Formats.dayKey(now), now, "stopped", "user");
+        // v0.2.1: 사용자가 직접 중지했으므로 재부팅 후 알림을 띄우지 않는다
+        Prefs.setRecordingActive(this, false);
         refreshTodayStatus();
         started = false;
         RecorderStatus.running = false;

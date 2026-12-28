@@ -51,6 +51,7 @@ public class SettingsActivity extends Activity {
     private TextView versionText;
     private RadioGroup rgRetention;
     private RadioGroup rgSegMax;
+    private Switch swBootResume;
 
     // 백업 UI
     private Switch swWifi;
@@ -123,6 +124,7 @@ public class SettingsActivity extends Activity {
         setupSegmentMax();
         setupRetention();
         setupBattery();
+        setupBootResume();
         setupStorage();
         setupStorageFolder();
         setupBackup();
@@ -382,6 +384,16 @@ public class SettingsActivity extends Activity {
         } else {
             batteryStatus.setText("상태: 아직 최적화 대상 — 24시간 녹음 중 시스템이 끊을 수 있습니다");
         }
+    }
+
+    // ------------------------------------------------------------------ 재부팅 후 녹음 재개 알림 (v0.2.1)
+
+    private void setupBootResume() {
+        swBootResume = findViewById(R.id.sw_boot_resume);
+        swBootResume.setChecked(Prefs.isBootResumeNotificationEnabled(this));
+        swBootResume.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            Prefs.setBootResumeNotificationEnabled(SettingsActivity.this, isChecked);
+        });
     }
 
     // ------------------------------------------------------------------ 저장 위치·내보내기
@@ -755,7 +767,7 @@ public class SettingsActivity extends Activity {
             refreshGdriveStatus();
             refreshBackupStatus();
             if (isChecked) {
-                Toast.makeText(this, "Drive 업로드는 v0.2.0 스텁이라 실제로 전송하지 않습니다", Toast.LENGTH_LONG).show();
+                Toast.makeText(this, "Drive 업로드는 현재 스텁이라 실제로 전송하지 않습니다", Toast.LENGTH_LONG).show();
             }
         });
         findViewById(R.id.btn_gdrive_save).setOnClickListener(v -> {
@@ -1074,7 +1086,7 @@ public class SettingsActivity extends Activity {
         } else {
             sb.append("\nClient ID 저장됨(").append(p.gdriveClientId.length()).append("자)")
                     .append(p.gdriveFolderId.isEmpty() ? "" : " · Folder ID 저장됨");
-            sb.append("\n⚠ v0.2.0에는 Google OAuth 인증·업로드가 아직 연결되지 않았습니다. 스위치를 켜도 실제로 전송하지 않으며 백업 실행 시 건너뜀으로 기록됩니다.");
+            sb.append("\n⚠ 현재 버전에는 Google OAuth 인증·업로드가 아직 연결되지 않았습니다. 스위치를 켜도 실제로 전송하지 않으며 백업 실행 시 건너뜀으로 기록됩니다.");
         }
         tvGdriveStatus.setText(sb.toString());
     }

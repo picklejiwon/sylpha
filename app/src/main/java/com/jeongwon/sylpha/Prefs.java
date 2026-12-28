@@ -26,6 +26,12 @@ public final class Prefs {
     public static final String KEY_OPUS_UNAVAILABLE = "opus_unavailable";
     public static final String KEY_MAX_SEGMENT_MIN = "max_segment_min";
 
+    // ---- 재부팅 후 "녹음 다시 켜기" 알림 (v0.2.1)
+    /** 재부팅 직전에 녹음이 켜져 있었고 사용자가 직접 중지하지 않았는지 (내부 상태 — 설정 JSON 제외). */
+    public static final String KEY_WAS_RECORDING_ACTIVE = "was_recording_active";
+    /** 재부팅 후 녹음 재개 알림 스위치 (기본 ON). */
+    public static final String KEY_BOOT_RESUME_NOTIFICATION = "boot_resume_notification_enabled";
+
     // ---- 저장 폴더(SAF)
     public static final String KEY_STORAGE_TREE_URI = "storage_tree_uri";
     public static final String KEY_STORAGE_LABEL = "storage_label";
@@ -166,6 +172,30 @@ public final class Prefs {
 
     public static void setOpusUnavailable(Context c, boolean v) {
         sp(c).edit().putBoolean(KEY_OPUS_UNAVAILABLE, v).apply();
+    }
+
+    // ------------------------------------------------------------------ 재부팅 후 녹음 재개 알림
+
+    /** 사용자가 녹음을 시작해 켜 둔 상태인지. 부팅 후 알림을 띄울지 판단한다. */
+    public static boolean wasRecordingActive(Context c) {
+        return sp(c).getBoolean(KEY_WAS_RECORDING_ACTIVE, false);
+    }
+
+    /**
+     * 녹음 시작이 성공했을 때 true, 사용자가 직접 중지했을 때 false 로 저장한다.
+     * 재부팅으로 강제 종료된 경우에는 onDestroy 에서 건드리지 않으므로 true 가 그대로 남는다.
+     */
+    public static void setRecordingActive(Context c, boolean v) {
+        sp(c).edit().putBoolean(KEY_WAS_RECORDING_ACTIVE, v).apply();
+    }
+
+    /** "재부팅 후 녹음 재개 알림" 스위치 — 기본 ON. */
+    public static boolean isBootResumeNotificationEnabled(Context c) {
+        return sp(c).getBoolean(KEY_BOOT_RESUME_NOTIFICATION, true);
+    }
+
+    public static void setBootResumeNotificationEnabled(Context c, boolean v) {
+        sp(c).edit().putBoolean(KEY_BOOT_RESUME_NOTIFICATION, v).apply();
     }
 
     // ------------------------------------------------------------------ 저장 폴더(SAF)
@@ -365,6 +395,7 @@ public final class Prefs {
                         }
                     }
                     break;
+                case KEY_BOOT_RESUME_NOTIFICATION:
                 case KEY_BACKUP_WEBDAV_ENABLED:
                     if (v instanceof Boolean) {
                         sp(c).edit().putBoolean(k, (Boolean) v).apply();

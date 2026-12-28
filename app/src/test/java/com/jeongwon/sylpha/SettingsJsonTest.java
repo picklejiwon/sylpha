@@ -26,6 +26,7 @@ public class SettingsJsonTest {
         m.put(Prefs.KEY_PREROLL_MS, 1200);
         m.put(Prefs.KEY_AUTO_DELETE_GB, 0);
         m.put(Prefs.KEY_MAX_SEGMENT_MIN, 30);
+        m.put(Prefs.KEY_BOOT_RESUME_NOTIFICATION, false);
         m.put(Prefs.KEY_BACKUP_WEBDAV_ENABLED, true);
         m.put(Prefs.KEY_BACKUP_WEBDAV_URL, "https://dav.example.com/");
         m.put(Prefs.KEY_BACKUP_WEBDAV_BASE_PATH, "Sylpha");
@@ -93,6 +94,7 @@ public class SettingsJsonTest {
         assertEquals("high", imported.get(Prefs.KEY_SENSITIVITY));
         assertEquals(24000, ((Number) imported.get(Prefs.KEY_BITRATE)).intValue());
         assertEquals(30, ((Number) imported.get(Prefs.KEY_MAX_SEGMENT_MIN)).intValue());
+        assertEquals(false, imported.get(Prefs.KEY_BOOT_RESUME_NOTIFICATION));
         assertEquals("https://dav.example.com/", imported.get(Prefs.KEY_BACKUP_WEBDAV_URL));
         assertEquals(true, imported.get(Prefs.KEY_UPDATE_AUTO_CHECK));
         assertFalse(imported.containsKey("backup_webdav_password"));
@@ -158,6 +160,7 @@ public class SettingsJsonTest {
         assertTrue(SettingsJson.isSecretKey("backup_webdav_password"));
         assertTrue(SettingsJson.isSecretKey("myToken"));
         assertTrue(SettingsJson.isSecretKey("client_secret"));
+        assertFalse(SettingsJson.isSecretKey(Prefs.KEY_BOOT_RESUME_NOTIFICATION));
         assertFalse(SettingsJson.isSecretKey(Prefs.KEY_BACKUP_WEBDAV_USER));
         assertFalse(SettingsJson.isSecretKey(Prefs.KEY_UPDATE_URL));
         assertTrue(SettingsJson.exportableKeys().size() >= 20);

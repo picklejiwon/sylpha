@@ -27,6 +27,8 @@ import java.util.Locale;
 public class MainActivity extends Activity {
 
     private static final int REQ_PERMISSIONS = 1001;
+    /** v0.2.1: 재부팅 후 알림에서 열렸을 때 즉시 녹음을 시작하라는 표시 */
+    public static final String EXTRA_AUTO_START_RECORDING = "com.jeongwon.sylpha.extra.AUTO_START_RECORDING";
 
     private TextView statusBadge;
     private TextView heroMeta;
@@ -117,6 +119,41 @@ public class MainActivity extends Activity {
         if (StorageManager.safPermissionLost(this)) {
             Toast.makeText(this, "선택한 저장 폴더의 권한이 만료되어 기본 저장소로 기록합니다. 설정에서 폴더를 다시 선택하세요.", Toast.LENGTH_LONG).show();
         }
+        // v0.2.1: 재부팅 후 "녹음 다시 켜기" 알림을 탭해 열린 경우 바로 녹음을 재개한다.
+        handleAutoStartRecordingIntent(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleAutoStartRecordingIntent(intent);
+    }
+
+    /**
+     * 재부팅 알림에서 넘어온 경우(EXTRA_AUTO_START_RECORDING=true) 즉시 녹음을 시작한다.
+     * 마이크 권한이 없으면 기존 권한 요청 흐름으로 이끌고, 허용되면 onRequestPermissionsResult에서 시작된다.
+     */
+    private void handleAutoStartRecordingIntent(Intent intent) {
+        if (intent == null || !intent.getBooleanExtra(EXTRA_AUTO_START_RECORDING, false)) return;
+        intent.removeExtra(EXTRA_AUTO_START_RECORDING);
+        NotificationHelper.cancelBootResume(this);
+        if (RecorderStatus.running) return;
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestRecorderPermissions();
+            return;
+        }
+        startRecorderService();
+    }
+
+    private void requestRecorderPermissions() {
+        String[] perms;
+        if (Build.VERSION.SDK_INT >= 33) {
+            perms = new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS};
+        } else {
+            perms = new String[]{Manifest.permission.RECORD_AUDIO};
+        }
+        requestPermissions(perms, REQ_PERMISSIONS);
     }
 
     @Override
@@ -144,13 +181,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            String[] perms;
-            if (Build.VERSION.SDK_INT >= 33) {
-                perms = new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS};
-            } else {
-                perms = new String[]{Manifest.permission.RECORD_AUDIO};
-            }
-            requestPermissions(perms, REQ_PERMISSIONS);
+            requestRecorderPermissions();
             return;
         }
         startRecorderService();

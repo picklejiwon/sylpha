@@ -3,11 +3,20 @@
 **로컬 24시간 VAD(말소리 구간 검출) + Opus 압축 녹음 앱** — 온라인·백업·업데이트 기능은 **전부 기본 OFF**
 
 - Android 10–17 (minSdk 29 · targetSdk 34 · compileSdk 34) · Java 17 · Gradle 8.7 · AGP 8.5.2
-- 패키지: `com.jeongwon.sylpha` · 버전: **`0.2.0`** (versionCode 3)
+- 패키지: `com.jeongwon.sylpha` · 버전: **`0.2.1`** (versionCode 4)
 - **온라인 기능은 모두 기본 OFF** — 대상 스위치를 켤 때만 통신합니다. 꺼져 있으면 어떤 네트워크 요청도 보내지 않습니다.
 - 녹음·인덱스·메모는 원래처럼 기기 로컬에만 저장됩니다. (클라우드/외부 AI/STT 없음)
 - NDK 없음 · 무거운 ML 모델 없음 · 순수 Java + Android 표준 API(`AudioRecord` · `MediaCodec` · `MediaMuxer` · `JobScheduler`)만 사용.
 - APK 크기: 약 5.0 MB
+
+> **v0.2.1 변경점**
+> - **재부팅 후 “녹음 다시 켜기” 알림**: Android 14+의 `BOOT_COMPLETED` 백그라운드 마이크 서비스 제한을 우회하는 대신, 녹음을 켜 둔 상태에서 기기가 재부팅되면 상단에 **`Sylpha — 녹음 다시 켜기`** 알림을 띄웁니다. 알림을 한 번 탭하거나 `녹음 시작` 버튼을 누르면 `MainActivity` → `RecorderService` 로 **바로 녹음이 재개**됩니다.
+>   - 녹음 시작 시 `was_recording_active=true`, 사용자가 직접 중지하면 `false`로 저장합니다(재부팅으로 강제 종료되면 `true`가 그대로 남습니다).
+>   - 설정 → **재부팅 후 녹음 재개** 스위치(기본 **ON**)로 이 알림을 끌 수 있습니다.
+>   - 알림 채널 `sylpha_boot_resume`(IMPORTANCE_DEFAULT) · 고유 알림 ID `4102` — 상시 포그라운드 알림(`4101`)과 충돌하지 않습니다. 녹음이 시작되면 이 알림은 자동으로 사라집니다.
+>   - 추가 권한은 `RECEIVE_BOOT_COMPLETED` 하나뿐이며, 부팅 브로드캐스트에서 **서비스는 시작하지 않고 알림만** 띄웁니다.
+>   - **배터리 모니터링 기능(배터리 % 기록, 시스템 배터리 화면 바로가기 등)은 추가하지 않았습니다.**
+>   - v0.2.0의 SAF·백업·업데이터·메모·설정 JSON·VAD·Opus 인코딩은 변경 없음.
 
 > **v0.2.0 변경점**
 > - **저장 폴더 선택(SAF)**: 기본은 기존과 같은 앱 전용 저장소(`Android/data/com.jeongwon.sylpha/files/Sylpha/`).
@@ -236,6 +245,7 @@
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | 설정 화면의 “배터리 최적화 제외 요청” 바로가기 (선택) |
 | `INTERNET`, `ACCESS_NETWORK_STATE` | (v0.2.0) 사용자가 켠 백업·업데이트 확인 **전용**. 모든 대상이 OFF면 사용하지 않음 |
 | `REQUEST_INSTALL_PACKAGES` | (v0.2.0) 앱 내 업데이터가 내려받은 APK의 설치 화면 열기 |
+| `RECEIVE_BOOT_COMPLETED` | (v0.2.1) 재부팅 후 “녹음 다시 켜기” 알림 표시 전용 — 부팅 시 서비스 자동 시작은 하지 않음 |
 
 `READ_PHONE_STATE` 등 민감 권한은 없습니다. (`DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`은 AndroidX Core가 자동 추가하는 서명 수준 내부 권한입니다.)
 앱은 사용자가 입력한 로컬/사설 서버(예: NAS WebDAV `http://…`)에 접속할 수 있도록 평문 HTTP를 허용합니다(`usesCleartextTraffic=true`) — 가능하면 `https://`를 쓰세요(설정 화면에 경고 표시).
@@ -244,7 +254,7 @@
 
 ## 갤럭시 Z Fold7 (Android 14–17) 설치 후 체크리스트
 
-1. **설치**: `sylpha-debug-v0.2.0.apk`를 폰으로 옮겨 설치합니다(출처를 알 수 없는 앱 설치 허용 필요). v1.0.1이 설치되어 있으면 같은 패키지·서명이라 **덮어쓰기 설치**되며 녹음·설정이 유지됩니다.
+1. **설치**: `sylpha-debug-v0.2.1.apk`를 폰으로 옮겨 설치합니다(출처를 알 수 없는 앱 설치 허용 필요). v0.2.0·v1.0.1이 설치되어 있으면 같은 패키지·서명이라 **덮어쓰기 설치**되며 녹음·설정이 유지됩니다.
 2. **첫 실행 → “녹음 시작”**: 마이크 권한 허용, 알림 권한 허용(Android 13+).
 3. **배터리 최적화 제외** → 설정 → “배터리 최적화 제외 요청”.
 4. **삼성 백그라운드 사용 제한 해제**: 설정 → 배터리 → 백그라운드 사용 제한 → Sylpha → “사용 안 함”.
@@ -255,6 +265,7 @@
    - 업데이트: 기본 OFF에서 “지금 확인”만 수동 동작(현재는 릴리스 미배포면 404 안내) — 릴리스 생성 후 테스트.
    - 날짜 상세 → 구간 **메모/북마크** → ZIP에 `notes.jsonl` 포함 확인.
    - 설정 JSON 내보내기 → 파일 열어 비밀번호·토큰이 없는지 확인 → 가져오기.
+7. **v0.2.1 재부팅 알림 확인**: 녹음을 켠 상태에서 폰을 재부팅 → 잠금 해제 후 상단 알림에 “Sylpha — 녹음 다시 켜기”가 뜨는지 확인 → 알림 탭 → 앱이 열리며 바로 “녹음 중지” 상태(녹음 재개)가 되는지 확인. 이어서 앱에서 직접 “녹음 중지” → 재부팅 → 알림이 **뜨지 않는지** 확인. 설정의 “재부팅 후 녹음 재개 알림” 스위치로도 켜고 끌 수 있습니다.
 
 ### 설정 항목 요약
 
@@ -270,6 +281,7 @@
 | 백업·전송 | 정책(Wi-Fi·충전·예약·보낼 내용·자동 삭제) · WebDAV · HTTP · Drive 스텁 · 지금 실행 |
 | 앱 업데이트 | 소스 URL · 토큰 · 자동 확인 · 지금 확인 · 다운로드·설치 |
 | 설정 백업 | JSON 내보내기 / 가져오기 |
+| 재부팅 후 녹음 재개 알림 | 켜짐(기본) / 꺼짐 — 재부팅 직후 “녹음 다시 켜기” 알림 표시 |
 
 ---
 
@@ -284,11 +296,11 @@ sylpha/
 ├── gradle.properties                  ← android.useAndroidX=true 등
 ├── README.md
 └── app/
-    ├── build.gradle                   ← compileSdk 34 · minSdk 29 · targetSdk 34 · Java 17 · v0.2.0(3)
+    ├── build.gradle                   ← compileSdk 34 · minSdk 29 · targetSdk 34 · Java 17 · v0.2.1(4)
     ├── proguard-rules.pro
     └── src/
         ├── main/
-        │   ├── AndroidManifest.xml    ← 권한 9종(+AndroidX 자동) · RecorderService · BackupJobService · FileProvider
+        │   ├── AndroidManifest.xml    ← 권한 10종(+AndroidX 자동) · RecorderService · BackupJobService · BootReceiver · FileProvider
         │   ├── java/com/jeongwon/sylpha/
         │   │   ├── Prefs.java             설정(SharedPreferences) + 고정 VAD 파라미터 + 백업 정책 로드/저장
         │   │   ├── SecretStore.java       비밀번호·토큰 전용 저장소 (Android Keystore AES-GCM)
@@ -297,7 +309,9 @@ sylpha/
         │   │   ├── VadProcessor.java      ★ 순수 자바 적응형 VAD 상태 기계 (Android 의존 없음)
         │   │   ├── AudioSegmentEncoder.java ★ MediaCodec(Opus→AAC 대체) + MediaMuxer(Ogg→MP4)
         │   │   ├── StorageManager.java    경로·index·stats·notes·목록·삭제·ZIP · 내부/SAF 이중 저장
-        │   │   ├── NotificationHelper.java 상시 알림 채널·내용·버튼
+        │   │   ├── NotificationHelper.java 상시 알림 채널·내용·버튼 + 재부팅 “녹음 다시 켜기” 알림(v0.2.1)
+        │   │   ├── BootReceiver.java      ★ 부팅 완료 수신 → “녹음 다시 켜기” 알림만 표시(v0.2.1)
+        │   │   ├── BootResumePolicy.java  ★ 재부팅 알림 규칙·문구 (순수 자바 — v0.2.1)
         │   │   ├── RecorderService.java   ★ 포그라운드 서비스·오디오 루프·통화 감지·재개
         │   │   ├── MainActivity.java      메인(상태·미터·시작/중지·오늘 요약·최근 날짜)
         │   │   ├── SettingsActivity.java  설정(녹음·저장 폴더·백업·업데이터·설정 JSON)
@@ -324,7 +338,8 @@ sylpha/
             ├── SemVerTest.java         ← 버전 비교 7개
             ├── BackupPolicyTest.java   ← 백업 정책 6개
             ├── UploadStateTest.java    ← 업로드 매니페스트 5개
-            └── SettingsJsonTest.java   ← 설정 JSON 비밀값 제외 5개   (합계 30개)
+            ├── SettingsJsonTest.java   ← 설정 JSON 비밀값 제외 5개
+            └── BootResumePolicyTest.java ← 재부팅 알림 규칙 5개   (합계 35개)
 ```
 
 의존성: `androidx.core:core:1.13.1`(FileProvider) · `androidx.documentfile:documentfile:1.0.1`(SAF) · 테스트용 `junit:junit:4.13.2` · `org.json:json:20240303`(테스트 전용).
@@ -335,7 +350,7 @@ sylpha/
 
 ```bash
 export JAVA_HOME=<JDK 17>  ANDROID_HOME=<Android SDK (platform 34 · build-tools 34.0.0)>
-gradle testDebugUnitTest      # 단위 테스트 30개 (VAD·SemVer·BackupPolicy·UploadState·SettingsJson)
+gradle testDebugUnitTest      # 단위 테스트 35개 (VAD·SemVer·BackupPolicy·UploadState·SettingsJson·BootResumePolicy)
 gradle lintDebug              # Lint — 오류 0
 gradle assembleDebug          # → app/build/outputs/apk/debug/app-debug.apk
 ```
@@ -346,9 +361,10 @@ GitHub Actions(`.github/workflows/build.yml`)는 `main` push 시 `assembleDebug`
 
 ## 알려진 한계와 주의
 
-- **실기기(Z Fold7) 테스트 미완료** — v0.2.0의 SAF 저장 폴더·백업·업데이터·메모 기능은 코드·단위 테스트·린트·빌드까지만 검증했습니다. 첫 실기기 확인 항목은 위 체크리스트 6번입니다.
+- **실기기(Z Fold7) 테스트 미완료** — v0.2.1의 재부팅 후 알림·바로 재개는 코드·단위 테스트·린트·빌드까지만 검증했습니다. 첫 실기기 확인 항목은 위 체크리스트 7번(재부팅 알림), v0.2.0 기능은 6번입니다.
 - **Google Drive는 스텁** — OAuth Client ID/Folder ID 입력 UI와 정책 자리만 있고 실제 OAuth 인증·업로드는 구현되지 않았습니다. 백업 실행 시 전송하지 않고 건너뜀 메모만 남깁니다.
-- **예약 백업과 재부팅** — 추가 권한(`RECEIVE_BOOT_COMPLETED`)을 피하려고 `setPersisted(false)`를 썼습니다. 재부팅 후에는 Sylpha 앱을 한 번 열면 MainActivity가 예약을 다시 잡습니다.
+- **재부팅 후 녹음 재개** — Android 14+ 정책상 부팅 직후 마이크 포그라운드 서비스를 자동 시작할 수 없어, 부팅 완료 수신 시에는 **알림만** 띄웁니다(사용자가 한 번 탭해야 녹음이 재개됨). 삼성의 강제 절전 대상으로 지정되거나 앱을 “강제 종료”한 경우에는 부팅 브로드캐스트가 오지 않아 알림이 뜨지 않을 수 있습니다. 알림 권한(`POST_NOTIFICATIONS`)이 꺼져 있어도 알림이 표시되지 않습니다.
+- **예약 백업과 재부팅** — 예약 백업의 `JobScheduler`는 여전히 `setPersisted(false)`라 재부팅 후에는 Sylpha 앱을 한 번 열면 MainActivity가 예약을 다시 잡습니다. (v0.2.1의 `RECEIVE_BOOT_COMPLETED`는 재부팅 알림 전용입니다.)
 - **WebDAV 구현 범위** — 단일 PUT 업로드(201/204), MKCOL 폴더 생성, OPTIONS/HEAD 테스트만 지원합니다. 리다이렉트는 따라가지 않으므로 최종 URL(대개 `https://…/`)을 입력하세요. 프록시는 시스템 설정을 쓰지 않습니다.
 - **HTTP 대상** — 메타데이터는 JSON 본문의 `content` 필드(UTF-8 텍스트), 오디오는 multipart입니다. 2xx면 성공으로 봅니다.
 - **업데이트** — GitHub Releases API 형식만 해석합니다. 릴리스에 `.apk` 자산이 있어야 하고, 현재 설치본과 같은 서명이어야 덮어쓰기 설치됩니다(디버그 키로 빌드한 APK끼리).
