@@ -32,6 +32,10 @@ public final class Prefs {
     /** 재부팅 후 녹음 재개 알림 스위치 (기본 ON). */
     public static final String KEY_BOOT_RESUME_NOTIFICATION = "boot_resume_notification_enabled";
 
+    // ---- 마이크 입력 (v0.2.3)
+    /** 블루투스 이어폰 마이크 우선(자동) 스위치 — 기본 ON. 끄면 내장 마이크 고정. */
+    public static final String KEY_MIC_BT_PRIORITY = "mic_bt_priority";
+
     // ---- 저장 폴더(SAF)
     public static final String KEY_STORAGE_TREE_URI = "storage_tree_uri";
     public static final String KEY_STORAGE_LABEL = "storage_label";
@@ -198,6 +202,17 @@ public final class Prefs {
 
     public static void setBootResumeNotificationEnabled(Context c, boolean v) {
         sp(c).edit().putBoolean(KEY_BOOT_RESUME_NOTIFICATION, v).apply();
+    }
+
+    // ------------------------------------------------------------------ 마이크 입력 (v0.2.3)
+
+    /** 블루투스 이어폰 마이크 우선(자동) — 기본 ON. 끄면 내장 마이크 고정. */
+    public static boolean isBtMicPriorityEnabled(Context c) {
+        return sp(c).getBoolean(KEY_MIC_BT_PRIORITY, true);
+    }
+
+    public static void setBtMicPriorityEnabled(Context c, boolean v) {
+        sp(c).edit().putBoolean(KEY_MIC_BT_PRIORITY, v).apply();
     }
 
     // ------------------------------------------------------------------ 저장 폴더(SAF)
@@ -407,6 +422,7 @@ public final class Prefs {
                     }
                     break;
                 case KEY_BOOT_RESUME_NOTIFICATION:
+                case KEY_MIC_BT_PRIORITY:
                 case KEY_BACKUP_WEBDAV_ENABLED:
                     if (v instanceof Boolean) {
                         sp(c).edit().putBoolean(k, (Boolean) v).apply();

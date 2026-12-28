@@ -18,6 +18,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.List;
 import java.util.Locale;
@@ -29,6 +30,8 @@ import java.util.Locale;
 public class MainActivity extends Activity {
 
     private static final int REQ_PERMISSIONS = 1001;
+    /** v0.2.3: Android 12+ 블루투스 마이크 우선에 필요한 BLUETOOTH_CONNECT 요청 */
+    private static final int REQ_BT_CONNECT = 1002;
     /** v0.2.1: 재부팅 후 알림에서 열렸을 때 즉시 녹음을 시작하라는 표시 */
     public static final String EXTRA_AUTO_START_RECORDING = "com.jeongwon.sylpha.extra.AUTO_START_RECORDING";
 
@@ -155,21 +158,38 @@ public class MainActivity extends Activity {
         intent.removeExtra(EXTRA_AUTO_START_RECORDING);
         NotificationHelper.cancelBootResume(this);
         if (RecorderStatus.running) return;
+        startOrRequestPermissions();
+    }
+
+    private void requestRecorderPermissions() {
+        List<String> perms = new ArrayList<>();
+        perms.add(Manifest.permission.RECORD_AUDIO);
+        if (Build.VERSION.SDK_INT >= 31) perms.add(Manifest.permission.BLUETOOTH_CONNECT);
+        if (Build.VERSION.SDK_INT >= 33) perms.add(Manifest.permission.POST_NOTIFICATIONS);
+        requestPermissions(perms.toArray(new String[0]), REQ_PERMISSIONS);
+    }
+
+    /**
+     * 녹음 시작 전 권한 흐름. 마이크 권한이 없으면 함께 요청하고,
+     * v0.2.3: Android 12+에서는 '근처 기기'(BLUETOOTH_CONNECT) 권한이 없으면 한 번 요청한다.
+     * 거부해도 녹음은 시작하며 서비스가 내장 마이크로 안전하게 동작한다.
+     */
+    private void startOrRequestPermissions() {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestRecorderPermissions();
+            return;
+        }
+        if (needsBluetoothConnectPrompt()) {
+            requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, REQ_BT_CONNECT);
             return;
         }
         startRecorderService();
     }
 
-    private void requestRecorderPermissions() {
-        String[] perms;
-        if (Build.VERSION.SDK_INT >= 33) {
-            perms = new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS};
-        } else {
-            perms = new String[]{Manifest.permission.RECORD_AUDIO};
-        }
-        requestPermissions(perms, REQ_PERMISSIONS);
+    private boolean needsBluetoothConnectPrompt() {
+        if (Build.VERSION.SDK_INT < 31) return false;
+        if (!Prefs.isBtMicPriorityEnabled(this)) return false;
+        return checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED;
     }
 
     @Override
@@ -297,11 +317,7 @@ public class MainActivity extends Activity {
             Toast.makeText(this, "녹음을 중지합니다", Toast.LENGTH_SHORT).show();
             return;
         }
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestRecorderPermissions();
-            return;
-        }
-        startRecorderService();
+        startOrRequestPermissions();
     }
 
     private void startRecorderService() {
@@ -314,6 +330,16 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_BT_CONNECT) {
+            // 허용하든 거부하든 녹음은 시작한다 — 거부 시 서비스가 내장 마이크로 안전하게 동작
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                if (grantResults.length > 0 && grantResults[0] != PackageManager.PERMISSION_GRANTED) {
+                    Toast.makeText(this, "근처 기기 권한이 없어 블루투스 대신 내장 마이크로 녹음합니다", Toast.LENGTH_LONG).show();
+                }
+                startRecorderService();
+            }
+            return;
+        }
         if (requestCode != REQ_PERMISSIONS) return;
         boolean mic = false;
         for (int i = 0; i < permissions.length && i < grantResults.length; i++) {

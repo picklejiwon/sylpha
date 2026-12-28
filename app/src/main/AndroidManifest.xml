@@ -25,6 +25,17 @@
     <!-- v0.2.1: 재부팅 후 "녹음 다시 켜기" 알림을 위한 부팅 완료 수신 (서비스 자동 시작은 하지 않음) -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!--
+        v0.2.3: 블루투스 이어폰 마이크 우선 → 연결 해제 시 내장 마이크 자동 전환.
+        MODIFY_AUDIO_SETTINGS: setCommunicationDevice / startBluetoothSco (설치 시 권한)
+        BLUETOOTH(≤30): 구형 SCO 전환용 · BLUETOOTH_CONNECT(12+): 블루투스 입력 장치 조회·전환(런타임 권한, 거부해도 내장 마이크로 녹음)
+    -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission
+        android:name="android.permission.BLUETOOTH"
+        android:maxSdkVersion="30" />
+    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
     <uses-feature
         android:name="android.hardware.microphone"
         android:required="true" />

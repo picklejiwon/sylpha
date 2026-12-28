@@ -31,6 +31,7 @@ public final class SettingsJson {
             Prefs.KEY_AUTO_DELETE_GB,
             Prefs.KEY_MAX_SEGMENT_MIN,
             Prefs.KEY_BOOT_RESUME_NOTIFICATION,
+            Prefs.KEY_MIC_BT_PRIORITY,
             Prefs.KEY_BACKUP_WEBDAV_ENABLED,
             Prefs.KEY_BACKUP_WEBDAV_URL,
             Prefs.KEY_BACKUP_WEBDAV_BASE_PATH,

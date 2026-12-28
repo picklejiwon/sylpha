@@ -1,12 +1,15 @@
 package com.jeongwon.sylpha;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.PowerManager;
 import android.provider.Settings;
@@ -43,6 +46,8 @@ public class SettingsActivity extends Activity {
     private static final int REQ_PICK_FOLDER = 2101;
     private static final int REQ_SAVE_SETTINGS = 2102;
     private static final int REQ_OPEN_SETTINGS = 2103;
+    /** v0.2.3: 블루투스 마이크 우선용 근처 기기(BLUETOOTH_CONNECT) 권한 요청 */
+    private static final int REQ_BT_PERMISSION = 2201;
 
     private TextView offsetLabel;
     private SeekBar seekOffset;
@@ -52,6 +57,9 @@ public class SettingsActivity extends Activity {
     private RadioGroup rgRetention;
     private RadioGroup rgSegMax;
     private Switch swBootResume;
+    private Switch swMicAutoBt;
+    private TextView micBtStatus;
+    private TextView btnBtPermission;
 
     // 백업 UI
     private Switch swWifi;
@@ -125,6 +133,7 @@ public class SettingsActivity extends Activity {
         setupRetention();
         setupBattery();
         setupBootResume();
+        setupMicInput();
         setupStorage();
         setupStorageFolder();
         setupBackup();
@@ -140,6 +149,7 @@ public class SettingsActivity extends Activity {
         super.onResume();
         refreshBatteryStatus();
         refreshStorageText();
+        refreshMicInputStatus();
         refreshSecretHints();
         refreshBackupStatus();
         refreshWebdavStatus();
@@ -394,6 +404,59 @@ public class SettingsActivity extends Activity {
         swBootResume.setOnCheckedChangeListener((buttonView, isChecked) -> {
             Prefs.setBootResumeNotificationEnabled(SettingsActivity.this, isChecked);
         });
+    }
+
+    // ------------------------------------------------------------------ 마이크 입력 (v0.2.3)
+
+    private void setupMicInput() {
+        swMicAutoBt = findViewById(R.id.sw_mic_auto_bt);
+        micBtStatus = findViewById(R.id.mic_bt_status);
+        btnBtPermission = findViewById(R.id.btn_bt_permission);
+        swMicAutoBt.setChecked(Prefs.isBtMicPriorityEnabled(this));
+        swMicAutoBt.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            Prefs.setBtMicPriorityEnabled(SettingsActivity.this, isChecked);
+            refreshMicInputStatus();
+        });
+        btnBtPermission.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                if (Build.VERSION.SDK_INT >= 31) {
+                    requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT}, REQ_BT_PERMISSION);
+                }
+            }
+        });
+    }
+
+    private void refreshMicInputStatus() {
+        if (micBtStatus == null || btnBtPermission == null) return;
+        if (!Prefs.isBtMicPriorityEnabled(this)) {
+            micBtStatus.setText("내장 마이크만 사용합니다.");
+            btnBtPermission.setVisibility(View.GONE);
+            return;
+        }
+        if (Build.VERSION.SDK_INT < 31) {
+            micBtStatus.setText("블루투스 이어폰이 연결되면 통화(SCO) 마이크로 자동 전환합니다.");
+            btnBtPermission.setVisibility(View.GONE);
+            return;
+        }
+        boolean granted = checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED;
+        if (granted) {
+            micBtStatus.setText("근처 기기 권한 허용됨 — 블루투스 이어폰이 연결되면 그 마이크를 먼저 사용합니다.");
+            btnBtPermission.setVisibility(View.GONE);
+        } else {
+            micBtStatus.setText("Android 12+에서는 '근처 기기' 권한이 있어야 블루투스 마이크를 쓸 수 있습니다. 권한이 없으면 내장 마이크로 녹음합니다.");
+            btnBtPermission.setVisibility(View.VISIBLE);
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQ_BT_PERMISSION) return;
+        refreshMicInputStatus();
+        boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        Toast.makeText(this, granted ? "근처 기기 권한 허용됨 — 블루투스 마이크를 우선 사용합니다"
+                : "권한이 없어 내장 마이크로 녹음합니다", Toast.LENGTH_SHORT).show();
     }
 
     // ------------------------------------------------------------------ 저장 위치·내보내기

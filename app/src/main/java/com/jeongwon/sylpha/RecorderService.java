@@ -5,11 +5,15 @@ import android.annotation.SuppressLint;
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.app.Service;
+import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
+import android.media.AudioDeviceCallback;
+import android.media.AudioDeviceInfo;
 import android.media.AudioFormat;
 import android.media.AudioManager;
 import android.media.AudioRecord;
@@ -20,6 +24,7 @@ import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.os.SystemClock;
 
 import java.io.File;
 import java.io.IOException;
@@ -34,6 +39,11 @@ import java.util.List;
  * 통화·다른 앱의 마이크 점유:
  *   AudioRecordingCallback(isClientSilenced) + 2초 연속 0 샘플 감지 → paused_call 상태로 로그, 마이크 반납
  *   → 2.5초마다 프로브 재시도 → 마이크가 돌아오면 자동 재개(resumed, note=auto_after_call)
+ *
+ * v0.2.3 블루투스 마이크 자동 전환:
+ *   블루투스 입력 장치(TYPE_BLUETOOTH_SCO / TYPE_BLE_HEADSET)가 연결돼 있으면 우선 라우팅
+ *   (Android 12+: setCommunicationDevice, 11 이하: startBluetoothSco) + AudioRecord.setPreferredDevice →
+ *   연결 해제·실패·권한 거부 시 내장 마이크로 자동 폴백. 일시정지·중지 시 라우팅을 해제한다.
  */
 public class RecorderService extends Service {
 
@@ -65,6 +75,18 @@ public class RecorderService extends Service {
     private volatile String pendingResumeNote = null;
     /** 현재 AudioRecord의 오디오 세션 ID — AudioRecordingCallback에서 내 레코더를 식별하는 데 사용 */
     private volatile int currentSessionId = -1;
+
+    // ---- v0.2.3: 마이크 입력 라우팅 (블루투스 우선 → 내장 마이크 폴백)
+    private AudioDeviceCallback deviceCallback;
+    private BroadcastReceiver scoStateReceiver;
+    /** 현재 오디오 루프가 실제로 사용 중인 입력 라우트 (MicRoutePolicy.ROUTE_*) */
+    private volatile int currentMicRoute = MicRoutePolicy.ROUTE_BUILTIN;
+    /** 현재 라우트에 묶인 블루투스 입력 장치 id (없으면 -1) */
+    private volatile int currentBtDeviceId = -1;
+    /** 장치 콜백·권한 변경·SCO 브로드캐스트가 보내는 "라우트를 다시 계산해 세션을 재연결하라" 신호 */
+    private volatile boolean routeRecheckRequested = false;
+    /** 구형(Android 11 이하) SCO 상태 브로드캐스트의 최신값 */
+    private volatile int scoState = MicRoutePolicy.SCO_STATE_ERROR;
 
     // 오디오 스레드 전용
     private final short[] frameBuf = new short[FRAME_SAMPLES];
@@ -99,6 +121,14 @@ public class RecorderService extends Service {
                             @Override
                             public void run() {
                                 applyRetention();
+                            }
+                        });
+                    } else if (Prefs.KEY_MIC_BT_PRIORITY.equals(key)) {
+                        // v0.2.3: 설정에서 블루투스 우선 스위치를 바꾸면 실행 중인 세션에 바로 반영
+                        mainHandler.post(new Runnable() {
+                            @Override
+                            public void run() {
+                                evaluateMicRoute();
                             }
                         });
                     }
@@ -232,6 +262,7 @@ public class RecorderService extends Service {
             try {
                 audioManager.registerAudioRecordingCallback(recordingCallback, mainHandler);
             } catch (Exception ignored) {}
+            registerMicRouteListeners();
         }
         vad = new VadProcessor(Prefs.buildVadConfig(this), vadListener);
     }
@@ -282,7 +313,17 @@ public class RecorderService extends Service {
         }
         if (audioManager != null) {
             try { audioManager.unregisterAudioRecordingCallback(recordingCallback); } catch (Exception ignored) {}
+            if (deviceCallback != null) {
+                try { audioManager.unregisterAudioDeviceCallback(deviceCallback); } catch (Exception ignored) {}
+                deviceCallback = null;
+            }
         }
+        if (scoStateReceiver != null) {
+            try { unregisterReceiver(scoStateReceiver); } catch (Exception ignored) {}
+            scoStateReceiver = null;
+        }
+        // v0.2.3: 서비스가 끝나면 블루투스 오디오 모드를 반드시 해제
+        releaseBluetoothRouting();
         if (wakeLock != null && wakeLock.isHeld()) {
             try { wakeLock.release(); } catch (Exception ignored) {}
         }
@@ -410,6 +451,8 @@ public class RecorderService extends Service {
         RecorderStatus.voiced = false;
         mainHandler.removeCallbacks(ticker);
         lastNotifKey = "";
+        // v0.2.3: 중지 시 블루투스 라우팅 해제 — 이어폰이 통화(HFP) 모드로 묶이지 않게
+        releaseBluetoothRouting();
         if (notificationManager != null) {
             try { notificationManager.cancel(NotificationHelper.NOTIFICATION_ID); } catch (Exception ignored) {}
         }
@@ -453,8 +496,30 @@ public class RecorderService extends Service {
                 continue;
             }
 
-            AudioRecord rec = openRecorder(MediaRecorder.AudioSource.VOICE_RECOGNITION);
-            if (rec == null) rec = openRecorder(MediaRecorder.AudioSource.MIC);
+            // v0.2.3: 세션을 열기 전에 입력 라우트를 결정·적용 (블루투스 우선 → 실패하면 내장 마이크)
+            int desiredRoute = computeDesiredRoute();
+            AudioDeviceInfo btDevice = null;
+            if (desiredRoute == MicRoutePolicy.ROUTE_BLUETOOTH) {
+                btDevice = applyBluetoothRoute();
+                if (btDevice == null) desiredRoute = MicRoutePolicy.ROUTE_BUILTIN; // 연결 실패·시간 초과 → 폴백
+            }
+            int prevRoute = currentMicRoute;
+            if (desiredRoute == MicRoutePolicy.ROUTE_BUILTIN
+                    && (prevRoute == MicRoutePolicy.ROUTE_BLUETOOTH || currentBtDeviceId != -1)) {
+                clearCommunicationDeviceQuietly();
+                stopBluetoothScoQuietly();
+            }
+            currentMicRoute = desiredRoute;
+            currentBtDeviceId = btDevice != null ? btDevice.getId() : -1;
+            routeRecheckRequested = false;
+            if (prevRoute != desiredRoute) {
+                long routeNow = System.currentTimeMillis();
+                StorageManager.appendStatus(this, Formats.dayKey(routeNow), routeNow,
+                        "mic_route", MicRoutePolicy.routeName(desiredRoute));
+            }
+
+            AudioRecord rec = openRecorder(MediaRecorder.AudioSource.VOICE_RECOGNITION, btDevice);
+            if (rec == null) rec = openRecorder(MediaRecorder.AudioSource.MIC, btDevice);
             if (rec == null) {
                 failSleep(1000);
                 continue;
@@ -496,7 +561,7 @@ public class RecorderService extends Service {
             int zeroRun = 0;
             int errorRun = 0;
             boolean readErrorExit = false;
-            while (!stopRequested && !userPaused && !callPaused) {
+            while (!stopRequested && !userPaused && !callPaused && !routeRecheckRequested) {
                 int n;
                 try {
                     n = rec.read(frameBuf, 0, FRAME_SAMPLES);
@@ -537,6 +602,8 @@ public class RecorderService extends Service {
             if (stopRequested) break;
 
             if (userPaused) {
+                // 일시정지 중에는 이어폰이 통화(HFP) 모드로 묶이지 않게 블루투스 라우팅을 해제한다
+                releaseBluetoothRouting();
                 RecorderStatus.state = RecorderStatus.STATE_PAUSED_USER;
                 StorageManager.appendStatus(this, Formats.dayKey(now), now, "paused_user", "user");
                 mainHandler.post(new Runnable() {
@@ -547,6 +614,8 @@ public class RecorderService extends Service {
                     }
                 });
             } else if (callPaused) {
+                // 다른 앱·통화에 마이크를 반납할 때도 라우팅을 해제한다
+                releaseBluetoothRouting();
                 RecorderStatus.state = RecorderStatus.STATE_PAUSED_CALL;
                 String reason = callReason != null ? callReason : "mic_busy";
                 callReason = null;
@@ -558,6 +627,9 @@ public class RecorderService extends Service {
                         updateNotification(true);
                     }
                 });
+            } else if (routeRecheckRequested) {
+                // 블루투스 연결/해제·설정 변경 → 위 flush로 현재 구간을 닫고 다음 반복에서 새 라우트로 재연결
+                continue;
             } else if (readErrorExit) {
                 failSleep(300);
             }
@@ -572,7 +644,7 @@ public class RecorderService extends Service {
         }
     }
 
-    private AudioRecord openRecorder(int source) {
+    private AudioRecord openRecorder(int source, AudioDeviceInfo preferredInput) {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return null;
         try {
             int minBuf = AudioRecord.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
@@ -592,6 +664,12 @@ public class RecorderService extends Service {
                 try { rec.release(); } catch (Exception ignored) {}
                 return null;
             }
+            // v0.2.3: 블루투스 라우트면 이 레코더의 입력을 그 장치로 고정 (실패해도 예외 없이 기본 라우팅 유지)
+            if (preferredInput != null) {
+                try {
+                    if (preferredInput.isSource()) rec.setPreferredDevice(preferredInput);
+                } catch (Exception ignored) {}
+            }
             return rec;
         } catch (Exception e) {
             return null;
@@ -600,8 +678,8 @@ public class RecorderService extends Service {
 
     /** 마이크가 실제로 살아났는지 0.5초 샘플링으로 확인한다. */
     private boolean probeMic() {
-        AudioRecord rec = openRecorder(MediaRecorder.AudioSource.VOICE_RECOGNITION);
-        if (rec == null) rec = openRecorder(MediaRecorder.AudioSource.MIC);
+        AudioRecord rec = openRecorder(MediaRecorder.AudioSource.VOICE_RECOGNITION, null);
+        if (rec == null) rec = openRecorder(MediaRecorder.AudioSource.MIC, null);
         if (rec == null) return false;
         try {
             rec.startRecording();
@@ -626,6 +704,239 @@ public class RecorderService extends Service {
             try { rec.stop(); } catch (Exception ignored) {}
             try { rec.release(); } catch (Exception ignored) {}
         }
+    }
+
+    // ------------------------------------------------------------------ v0.2.3 마이크 입력 라우팅
+
+    /** 블루투스 이어폰 연결/해제(AudioDeviceCallback)와 구형 SCO 상태 브로드캐스트를 등록한다. */
+    private void registerMicRouteListeners() {
+        if (audioManager == null || deviceCallback != null) return;
+        deviceCallback = new AudioDeviceCallback() {
+            @Override
+            public void onAudioDevicesAdded(AudioDeviceInfo[] addedDevices) {
+                onMicDevicesChanged();
+            }
+
+            @Override
+            public void onAudioDevicesRemoved(AudioDeviceInfo[] removedDevices) {
+                onMicDevicesChanged();
+            }
+        };
+        try {
+            audioManager.registerAudioDeviceCallback(deviceCallback, mainHandler);
+        } catch (Exception e) {
+            deviceCallback = null;
+        }
+        // Android 11 이하 SCO 연결 상태 브로드캐스트 (시스템 브로드캐스트 → Android 13+은 RECEIVER_EXPORTED)
+        scoStateReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (intent == null) return;
+                int st = intent.getIntExtra(AudioManager.EXTRA_SCO_AUDIO_STATE, MicRoutePolicy.SCO_STATE_ERROR);
+                onScoStateChanged(st);
+            }
+        };
+        try {
+            IntentFilter filter = new IntentFilter(AudioManager.ACTION_SCO_AUDIO_STATE_UPDATED);
+            if (Build.VERSION.SDK_INT >= 33) {
+                registerReceiver(scoStateReceiver, filter, Context.RECEIVER_EXPORTED);
+            } else {
+                registerReceiver(scoStateReceiver, filter);
+            }
+        } catch (Exception e) {
+            scoStateReceiver = null;
+        }
+    }
+
+    private void onMicDevicesChanged() {
+        evaluateMicRoute();
+    }
+
+    /** 장치·설정·권한을 다시 보고, 라우트가 달라졌으면 오디오 루프가 세션을 다시 열게 한다. */
+    private void evaluateMicRoute() {
+        if (!started || stopRequested || userPaused || callPaused) return;
+        int desired = computeDesiredRoute();
+        boolean sameDevice = true;
+        if (desired == MicRoutePolicy.ROUTE_BLUETOOTH) {
+            AudioDeviceInfo dev = findBluetoothInput();
+            int id = dev != null ? dev.getId() : -1;
+            sameDevice = (id == currentBtDeviceId);
+        }
+        if (MicRoutePolicy.needsReconnect(currentMicRoute, desired, sameDevice)) {
+            requestRouteRecheck();
+        }
+    }
+
+    private void onScoStateChanged(int st) {
+        scoState = st;
+        // 구형 경로의 SCO 연결 대기(awaitScoConnected)를 깨운다
+        synchronized (waitLock) {
+            waitLock.notifyAll();
+        }
+        if (Build.VERSION.SDK_INT >= 31) return; // Android 12+는 AudioDeviceCallback·setCommunicationDevice로 처리
+        if (!started || stopRequested || userPaused || callPaused) return;
+        if (st == AudioManager.SCO_AUDIO_STATE_DISCONNECTED || st == AudioManager.SCO_AUDIO_STATE_ERROR) {
+            // 블루투스 라우트를 쓰던 중 SCO가 끊김 → 내장 마이크 전환 검사
+            if (currentMicRoute == MicRoutePolicy.ROUTE_BLUETOOTH) requestRouteRecheck();
+        } else if (st == AudioManager.SCO_AUDIO_STATE_CONNECTED) {
+            if (currentMicRoute == MicRoutePolicy.ROUTE_BUILTIN
+                    && computeDesiredRoute() == MicRoutePolicy.ROUTE_BLUETOOTH) {
+                requestRouteRecheck();
+            }
+        }
+    }
+
+    private void requestRouteRecheck() {
+        routeRecheckRequested = true;
+        synchronized (waitLock) {
+            waitLock.notifyAll();
+        }
+    }
+
+    /** 지금 써야 할 마이크 라우트 — 자동 우선 ON · 블루투스 입력 연결 · (Android 12+는) 권한 허용. */
+    private int computeDesiredRoute() {
+        boolean auto = Prefs.isBtMicPriorityEnabled(this);
+        boolean perm = hasBluetoothConnectPermission();
+        AudioDeviceInfo dev = perm ? findBluetoothInput() : null;
+        return MicRoutePolicy.chooseRoute(auto, dev != null, perm);
+    }
+
+    /** Android 12+에서 블루투스 기기 조회에 필요한 런타임 권한. 그 이하는 런타임 권한 없음 → true. */
+    private boolean hasBluetoothConnectPermission() {
+        if (Build.VERSION.SDK_INT < 31) return true;
+        try {
+            return checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * 연결된 블루투스 마이크 입력 장치를 찾는다. 없거나 권한이 없으면 null (예외를 밖으로 내지 않는다).
+     * Android 12+: getAvailableCommunicationDevices() 우선(SCO > BLE 헤드셋) → getDevices(INPUTS) 폴백.
+     * Android 11 이하: getDevices(INPUTS)에서 TYPE_BLUETOOTH_SCO.
+     */
+    private AudioDeviceInfo findBluetoothInput() {
+        if (audioManager == null || !hasBluetoothConnectPermission()) return null;
+        try {
+            AudioDeviceInfo nonSource = null;
+            if (Build.VERSION.SDK_INT >= 31) {
+                List<AudioDeviceInfo> comm = audioManager.getAvailableCommunicationDevices();
+                if (comm != null && !comm.isEmpty()) {
+                    AudioDeviceInfo[] arr = comm.toArray(new AudioDeviceInfo[0]);
+                    AudioDeviceInfo src = pickBluetoothSource(arr);
+                    if (src != null) return src;
+                    nonSource = pickBluetoothAny(arr);
+                }
+            }
+            AudioDeviceInfo[] inputs = audioManager.getDevices(AudioManager.GET_DEVICES_INPUTS);
+            AudioDeviceInfo src = pickBluetoothSource(inputs);
+            if (src != null) return src;
+            return nonSource;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** 입력(소스)으로 쓸 수 있는 블루투스 장치 중 SCO 우선·BLE 다음. */
+    private static AudioDeviceInfo pickBluetoothSource(AudioDeviceInfo[] devices) {
+        if (devices == null || devices.length == 0) return null;
+        int[] kinds = new int[devices.length];
+        for (int i = 0; i < devices.length; i++) {
+            AudioDeviceInfo d = devices[i];
+            int k = d == null ? MicRoutePolicy.KIND_OTHER : MicRoutePolicy.kindOf(d.getType());
+            kinds[i] = (d != null && MicRoutePolicy.isBluetoothMicKind(k) && d.isSource())
+                    ? k : MicRoutePolicy.KIND_OTHER;
+        }
+        int idx = MicRoutePolicy.pickBluetoothInput(kinds);
+        return idx >= 0 ? devices[idx] : null;
+    }
+
+    private static AudioDeviceInfo pickBluetoothAny(AudioDeviceInfo[] devices) {
+        if (devices == null || devices.length == 0) return null;
+        int[] kinds = new int[devices.length];
+        for (int i = 0; i < devices.length; i++) {
+            AudioDeviceInfo d = devices[i];
+            kinds[i] = d == null ? MicRoutePolicy.KIND_OTHER : MicRoutePolicy.kindOf(d.getType());
+        }
+        int idx = MicRoutePolicy.pickBluetoothInput(kinds);
+        return idx >= 0 ? devices[idx] : null;
+    }
+
+    /**
+     * 블루투스 라우트를 적용한다. 성공하면 묶은 입력 장치를, 실패·시간 초과·권한 거부면 null을 돌려준다.
+     * Android 12+: setCommunicationDevice(btDevice) / Android 11 이하: startBluetoothSco() + SCO 연결 대기.
+     */
+    @SuppressWarnings("deprecation")
+    private AudioDeviceInfo applyBluetoothRoute() {
+        if (audioManager == null || !hasBluetoothConnectPermission()) return null;
+        AudioDeviceInfo dev = findBluetoothInput();
+        if (dev == null) return null;
+        if (Build.VERSION.SDK_INT >= 31) {
+            try {
+                if (audioManager.setCommunicationDevice(dev)) return dev;
+            } catch (Exception ignored) {}
+            return null;
+        }
+        try {
+            scoState = AudioManager.SCO_AUDIO_STATE_DISCONNECTED;
+            audioManager.setBluetoothScoOn(true);
+            audioManager.startBluetoothSco();
+        } catch (Exception e) {
+            stopBluetoothScoQuietly();
+            return null;
+        }
+        if (!awaitScoConnected()) {
+            stopBluetoothScoQuietly();
+            return null;
+        }
+        return dev;
+    }
+
+    /** 구형 경로: SCO 연결 완료 브로드캐스트를 최대 SCO_CONNECT_TIMEOUT_MS(2.5초)까지 기다린다. */
+    private boolean awaitScoConnected() {
+        long startMs = SystemClock.elapsedRealtime();
+        synchronized (waitLock) {
+            while (!stopRequested && !userPaused && !callPaused) {
+                int st = scoState;
+                if (MicRoutePolicy.isScoConnected(st)) return true;
+                if (MicRoutePolicy.isScoFailed(st)) return false;
+                long waited = SystemClock.elapsedRealtime() - startMs;
+                if (MicRoutePolicy.scoWaitExpired(waited)) return false;
+                try {
+                    waitLock.wait(Math.min(100L, Math.max(1L, MicRoutePolicy.SCO_CONNECT_TIMEOUT_MS - waited)));
+                } catch (InterruptedException ignored) {}
+            }
+        }
+        return false;
+    }
+
+    /** Android 12+: 앱이 고른 통신 장치를 해제해 기본 라우팅으로 되돌린다. */
+    private void clearCommunicationDeviceQuietly() {
+        if (audioManager == null || Build.VERSION.SDK_INT < 31) return;
+        try {
+            audioManager.clearCommunicationDevice();
+        } catch (Exception ignored) {}
+    }
+
+    /** Android 11 이하: 블루투스 SCO(HFP) 오디오 모드를 끈다. */
+    @SuppressWarnings("deprecation")
+    private void stopBluetoothScoQuietly() {
+        if (audioManager == null || Build.VERSION.SDK_INT >= 31) return;
+        try {
+            audioManager.stopBluetoothSco();
+        } catch (Exception ignored) {}
+        try {
+            audioManager.setBluetoothScoOn(false);
+        } catch (Exception ignored) {}
+    }
+
+    /** 일시정지·중지·서비스 종료 시 블루투스 라우팅을 해제하고 현재 라우트를 내장으로 되돌린다. */
+    private void releaseBluetoothRouting() {
+        clearCommunicationDeviceQuietly();
+        stopBluetoothScoQuietly();
+        currentMicRoute = MicRoutePolicy.ROUTE_BUILTIN;
+        currentBtDeviceId = -1;
     }
 
     private static boolean isAllZero(short[] buf, int len) {
