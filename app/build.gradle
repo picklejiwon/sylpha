@@ -1,0 +1,45 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.jeongwon.sylpha'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.jeongwon.sylpha'
+        minSdk 29
+        targetSdk 34
+        versionCode 2
+        versionName '1.0.1'
+    }
+
+    buildFeatures {
+        // BuildConfig.VERSION_NAME — 설정 화면 버전 표시에 사용
+        buildConfig true
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    // FileProvider(공유/내보내기) 용 최소 의존성 — 그 외에는 Android 표준 API(Java)만 사용합니다.
+    implementation 'androidx.core:core:1.13.1'
+    // 단위 테스트용 JUnit — APK에는 포함되지 않음
+    testImplementation 'junit:junit:4.13.2'
+}
+
+// 소스의 한글 문자열이 깨지지 않도록 UTF-8로 컴파일합니다.
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+}

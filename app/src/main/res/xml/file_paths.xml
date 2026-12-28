@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- 앱 전용 외부 저장소: Android/data/com.jeongwon.sylpha/files/Sylpha/ -->
+    <external-files-path
+        name="vault"
+        path="Sylpha/" />
+    <!-- 외부 저장소를 못 쓸 때의 내부 저장소 대체 경로 -->
+    <files-path
+        name="vault_internal"
+        path="Sylpha/" />
+    <!-- 내보내기용 임시 ZIP -->
+    <cache-path
+        name="export"
+        path="export/" />
+</paths>

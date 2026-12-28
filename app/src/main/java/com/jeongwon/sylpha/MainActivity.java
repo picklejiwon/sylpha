@@ -1,0 +1,355 @@
+package com.jeongwon.sylpha;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.util.Calendar;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * 메인 화면 — 상태 배지, 실시간 dB 레벨 미터, 시작/중지·일시정지/재개,
+ * 오늘 요약(말소리 저장 시간·무음 타임스탬프·용량·코덱·절감률), 최근 날짜 목록.
+ */
+public class MainActivity extends Activity {
+
+    private static final int REQ_PERMISSIONS = 1001;
+
+    private TextView statusBadge;
+    private TextView heroMeta;
+    private ProgressBar levelBar;
+    private TextView levelText;
+    private TextView thresholdText;
+    private TextView heroHint;
+    private TextView btnToggle;
+    private TextView btnPause;
+    private TextView todayTitle;
+    private TextView todaySpeech;
+    private TextView todaySilence;
+    private TextView todaySize;
+    private TextView todayCodec;
+    private TextView todaySaved;
+    private TextView daysEmpty;
+    private LinearLayout daysContainer;
+    private TextView pathText;
+
+    private final Handler uiHandler = new Handler(Looper.getMainLooper());
+    private int tick = 0;
+    private int lastDaysTick = -100;
+
+    private final Runnable poll = new Runnable() {
+        @Override
+        public void run() {
+            refreshUi();
+            tick++;
+            if (tick - lastDaysTick >= 10) {
+                lastDaysTick = tick;
+                refreshTodayCard();
+                refreshDays();
+            }
+            uiHandler.postDelayed(this, 300);
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_main);
+
+        statusBadge = findViewById(R.id.status_badge);
+        heroMeta = findViewById(R.id.hero_meta);
+        levelBar = findViewById(R.id.level_bar);
+        levelText = findViewById(R.id.level_text);
+        thresholdText = findViewById(R.id.threshold_text);
+        heroHint = findViewById(R.id.hero_hint);
+        btnToggle = findViewById(R.id.btn_toggle);
+        btnPause = findViewById(R.id.btn_pause);
+        todayTitle = findViewById(R.id.today_title);
+        todaySpeech = findViewById(R.id.today_speech);
+        todaySilence = findViewById(R.id.today_silence);
+        todaySize = findViewById(R.id.today_size);
+        todayCodec = findViewById(R.id.today_codec);
+        todaySaved = findViewById(R.id.today_saved);
+        daysEmpty = findViewById(R.id.days_empty);
+        daysContainer = findViewById(R.id.days_container);
+        pathText = findViewById(R.id.path_text);
+
+        pathText.setText("저장 위치: " + StorageManager.root(this).getAbsolutePath());
+
+        findViewById(R.id.btn_settings).setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new Intent(MainActivity.this, SettingsActivity.class));
+            }
+        });
+
+        btnToggle.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onToggleClick();
+            }
+        });
+
+        btnPause.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onPauseClick();
+            }
+        });
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        uiHandler.removeCallbacks(poll);
+        tick = 0;
+        lastDaysTick = -100;
+        uiHandler.post(poll);
+    }
+
+    @Override
+    protected void onPause() {
+        uiHandler.removeCallbacks(poll);
+        super.onPause();
+    }
+
+    private void onToggleClick() {
+        if (RecorderStatus.running) {
+            Intent i = new Intent(this, RecorderService.class);
+            i.setAction(RecorderService.ACTION_STOP);
+            startService(i);
+            Toast.makeText(this, "녹음을 중지합니다", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            String[] perms;
+            if (Build.VERSION.SDK_INT >= 33) {
+                perms = new String[]{Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS};
+            } else {
+                perms = new String[]{Manifest.permission.RECORD_AUDIO};
+            }
+            requestPermissions(perms, REQ_PERMISSIONS);
+            return;
+        }
+        startRecorderService();
+    }
+
+    private void startRecorderService() {
+        Intent i = new Intent(this, RecorderService.class);
+        i.setAction(RecorderService.ACTION_START);
+        startForegroundService(i);
+        Toast.makeText(this, "말소리 감시를 시작합니다", Toast.LENGTH_SHORT).show();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQ_PERMISSIONS) return;
+        boolean mic = false;
+        for (int i = 0; i < permissions.length && i < grantResults.length; i++) {
+            if (Manifest.permission.RECORD_AUDIO.equals(permissions[i])
+                    && grantResults[i] == PackageManager.PERMISSION_GRANTED) {
+                mic = true;
+            }
+        }
+        if (mic) startRecorderService();
+        else Toast.makeText(this, "마이크 권한이 필요합니다", Toast.LENGTH_LONG).show();
+    }
+
+    private void onPauseClick() {
+        if (!RecorderStatus.running) return;
+        int st = RecorderStatus.state;
+        Intent i = new Intent(this, RecorderService.class);
+        if (st == RecorderStatus.STATE_PAUSED_USER || st == RecorderStatus.STATE_PAUSED_CALL) {
+            i.setAction(RecorderService.ACTION_RESUME);
+        } else {
+            i.setAction(RecorderService.ACTION_PAUSE);
+        }
+        startService(i);
+    }
+
+    // ------------------------------------------------------------------ UI 갱신
+
+    private void refreshUi() {
+        boolean running = RecorderStatus.running;
+        int st = running ? RecorderStatus.state : RecorderStatus.STATE_STOPPED;
+
+        String badgeText;
+        int badgeBg;
+        int badgeFg;
+        int meterColor;
+        String hint;
+        switch (st) {
+            case RecorderStatus.STATE_LISTENING:
+                badgeText = "말소리 대기 중";
+                badgeBg = R.drawable.bg_pill_gray;
+                badgeFg = R.color.text_primary;
+                meterColor = 0xFF94A3B8;
+                hint = "말소리를 기다리는 중… 무음 구간은 저장하지 않고 시작·끝 시각만 기록합니다.";
+                break;
+            case RecorderStatus.STATE_RECORDING:
+                badgeText = "녹음 중";
+                badgeBg = R.drawable.bg_pill_green;
+                badgeFg = R.color.green;
+                meterColor = 0xFF4ADE80;
+                hint = "말소리를 압축 저장하는 중 · 짧은 멈춤은 같은 구간으로 이어서 저장됩니다.";
+                break;
+            case RecorderStatus.STATE_PAUSED_USER:
+                badgeText = "일시정지됨";
+                badgeBg = R.drawable.bg_pill_amber;
+                badgeFg = R.color.amber;
+                meterColor = 0xFF64748B;
+                hint = "사용자가 일시정지했습니다. '재개'를 누르면 다시 감시를 시작합니다.";
+                break;
+            case RecorderStatus.STATE_PAUSED_CALL:
+                badgeText = "통화 중 일시정지";
+                badgeBg = R.drawable.bg_pill_amber;
+                badgeFg = R.color.amber;
+                meterColor = 0xFF64748B;
+                hint = "통화 또는 다른 앱이 마이크를 사용 중입니다. 끝나면 자동으로 다시 감시를 시작합니다.";
+                break;
+            default:
+                badgeText = "중지됨";
+                badgeBg = R.drawable.bg_pill_gray;
+                badgeFg = R.color.text_quiet;
+                meterColor = 0xFF64748B;
+                hint = "주변 소리를 감시하다가 말소리가 있는 구간만 Opus로 압축 저장합니다. 무음 구간은 오디오 없이 타임스탬프만 남깁니다.";
+                break;
+        }
+
+        statusBadge.setText(badgeText);
+        statusBadge.setBackgroundResource(badgeBg);
+        statusBadge.setTextColor(getColor(badgeFg));
+        heroHint.setText(hint);
+
+        double db = running ? RecorderStatus.db : -100.0;
+        int prog = (int) Math.max(0, Math.min(1000, ((db + 90.0) / 90.0) * 1000.0));
+        levelBar.setProgress(prog);
+        levelBar.setProgressTintList(ColorStateList.valueOf(meterColor));
+        if (running && RecorderStatus.voiced) {
+            levelText.setText(String.format(Locale.KOREA, "소리 레벨 %.1f dBFS · 말소리 감지", db));
+        } else {
+            levelText.setText(String.format(Locale.KOREA, "소리 레벨 %.1f dBFS", db));
+        }
+        if (running) {
+            thresholdText.setText(String.format(Locale.KOREA, "무음 기준 %.1f dBFS", RecorderStatus.thresholdDb));
+        } else {
+            thresholdText.setText("무음 기준 자동(적응형)");
+        }
+
+        String codecLabel = RecorderStatus.codecLabel;
+        if (codecLabel == null || codecLabel.isEmpty()) {
+            codecLabel = Prefs.codecLabel("opus", Prefs.getBitrateBps(this));
+        }
+        heroMeta.setText("16 kHz · " + codecLabel);
+
+        if (running) {
+            btnToggle.setText("녹음 중지");
+            btnToggle.setBackgroundResource(R.drawable.bg_btn_danger);
+            btnPause.setEnabled(true);
+            btnPause.setAlpha(1.0f);
+            if (st == RecorderStatus.STATE_PAUSED_USER || st == RecorderStatus.STATE_PAUSED_CALL) {
+                btnPause.setText("재개");
+            } else {
+                btnPause.setText("일시정지");
+            }
+        } else {
+            btnToggle.setText("녹음 시작");
+            btnToggle.setBackgroundResource(R.drawable.bg_btn_key);
+            btnPause.setEnabled(false);
+            btnPause.setAlpha(0.4f);
+            btnPause.setText("일시정지");
+        }
+    }
+
+    private void refreshTodayCard() {
+        String today = Formats.dayKey(System.currentTimeMillis());
+        long speechMs;
+        long silenceMs;
+        long bytes;
+        String codecLabel;
+        if (RecorderStatus.running && today.equals(RecorderStatus.todayDay)) {
+            speechMs = RecorderStatus.todaySpeechMs;
+            silenceMs = RecorderStatus.todaySilenceMs;
+            bytes = RecorderStatus.todayBytes;
+            codecLabel = RecorderStatus.codecLabel;
+        } else {
+            StorageManager.DayStats ds = StorageManager.dayStats(this, today);
+            speechMs = ds.speechMs;
+            silenceMs = ds.silenceMs;
+            bytes = ds.totalBytes;
+            codecLabel = ds.lastCodec != null && !ds.lastCodec.isEmpty()
+                    ? Prefs.codecLabel(ds.lastCodec, ds.lastBitrateBps) : "";
+        }
+
+        todayTitle.setText("오늘 요약 · " + Formats.formatDayHuman(today, today));
+        todaySpeech.setText(Formats.formatDuration(speechMs));
+        todaySilence.setText(Formats.formatDuration(silenceMs) + " · 타임스탬프만");
+        todaySize.setText(Formats.formatBytes(bytes));
+        if (codecLabel == null || codecLabel.isEmpty()) {
+            todayCodec.setText(Prefs.codecLabel("opus", Prefs.getBitrateBps(this)) + " (예정)");
+        } else {
+            todayCodec.setText(codecLabel);
+        }
+
+        // 지금까지 경과한 오늘 시간을 16kHz WAV로 저장했다면 필요한 용량과 비교
+        long now = System.currentTimeMillis();
+        Calendar cal = Calendar.getInstance();
+        cal.setTimeInMillis(now);
+        cal.set(Calendar.HOUR_OF_DAY, 0);
+        cal.set(Calendar.MINUTE, 0);
+        cal.set(Calendar.SECOND, 0);
+        cal.set(Calendar.MILLISECOND, 0);
+        long elapsedSec = Math.max(1L, (now - cal.getTimeInMillis()) / 1000L);
+        long rawBytes = elapsedSec * StorageManager.RAW_BYTES_PER_SEC;
+        double savedPct = rawBytes > 0 ? Math.max(0.0, (1.0 - (double) bytes / (double) rawBytes) * 100.0) : 0.0;
+        if (savedPct > 99.999) savedPct = 99.999;
+        todaySaved.setText(String.format(Locale.US, "%.2f%%", savedPct));
+    }
+
+    private void refreshDays() {
+        List<String> days = StorageManager.listDays(this);
+        daysContainer.removeAllViews();
+        if (days.isEmpty()) {
+            daysEmpty.setVisibility(View.VISIBLE);
+            return;
+        }
+        daysEmpty.setVisibility(View.GONE);
+        String today = Formats.dayKey(System.currentTimeMillis());
+        LayoutInflater inflater = LayoutInflater.from(this);
+        int shown = 0;
+        for (final String day : days) {
+            if (shown >= 30) break;
+            StorageManager.DayStats ds = StorageManager.dayStats(this, day);
+            View row = inflater.inflate(R.layout.item_day, daysContainer, false);
+            TextView title = row.findViewById(R.id.day_title);
+            TextView sub = row.findViewById(R.id.day_sub);
+            title.setText(Formats.formatDayHuman(day, today));
+            sub.setText("말소리 " + Formats.formatDuration(ds.speechMs) + " · " + Formats.formatBytes(ds.totalBytes)
+                    + " · " + ds.speechCount + "구간");
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    Intent i = new Intent(MainActivity.this, DayDetailActivity.class);
+                    i.putExtra(DayDetailActivity.EXTRA_DAY, day);
+                    startActivity(i);
+                }
+            });
+            daysContainer.addView(row);
+            shown++;
+        }
+    }
+}
