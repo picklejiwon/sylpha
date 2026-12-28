@@ -64,6 +64,8 @@ public final class Prefs {
     public static final String KEY_UPDATE_AUTO_CHECK = "update_auto_check";
     public static final String KEY_UPDATE_LAST_CHECK_MS = "update_last_check_ms";
     public static final String KEY_UPDATE_LAST_STATUS = "update_last_status";
+    /** v0.2.2: 마지막 확인에서 발견한 더 새로운 릴리스 태그(없으면 "") — 상단 바 빨간 점 표시용. 설정 JSON 제외. */
+    public static final String KEY_UPDATE_LATEST_TAG = "update_latest_tag";
 
     public static final String SENS_HIGH = "high";
     public static final String SENS_BALANCED = "balanced";
@@ -322,6 +324,15 @@ public final class Prefs {
 
     public static void setUpdateLastStatus(Context c, String v) {
         sp(c).edit().putString(KEY_UPDATE_LAST_STATUS, safe(v)).apply();
+    }
+
+    /** 마지막으로 확인한 "더 새로운" 릴리스 태그. 새 버전이 없거나 확인 전이면 빈 문자열. */
+    public static String getUpdateLatestTag(Context c) {
+        return safe(sp(c).getString(KEY_UPDATE_LATEST_TAG, ""));
+    }
+
+    public static void setUpdateLatestTag(Context c, String v) {
+        sp(c).edit().putString(KEY_UPDATE_LATEST_TAG, safe(v)).apply();
     }
 
     // ------------------------------------------------------------------ 설정 JSON 가져오기 적용

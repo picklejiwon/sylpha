@@ -2,6 +2,7 @@ package com.jeongwon.sylpha;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
@@ -16,6 +17,7 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
 import java.util.Calendar;
 import java.util.List;
 import java.util.Locale;
@@ -47,6 +49,9 @@ public class MainActivity extends Activity {
     private TextView daysEmpty;
     private LinearLayout daysContainer;
     private TextView pathText;
+    private View btnUpdate;
+    private View updateDot;
+    private boolean updateChecking = false;
 
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private int tick = 0;
@@ -61,6 +66,7 @@ public class MainActivity extends Activity {
                 lastDaysTick = tick;
                 refreshTodayCard();
                 refreshDays();
+                refreshUpdateDot();
             }
             uiHandler.postDelayed(this, 300);
         }
@@ -95,6 +101,16 @@ public class MainActivity extends Activity {
             @Override
             public void onClick(View v) {
                 startActivity(new Intent(MainActivity.this, SettingsActivity.class));
+            }
+        });
+
+        // v0.2.2 시안 A: 왼쪽 원형 업데이트 버튼 — 누르면 확인, 새 버전이면 설치 안내 창(빨간 점은 캐시된 상태)
+        btnUpdate = findViewById(R.id.btn_update);
+        updateDot = findViewById(R.id.update_dot);
+        btnUpdate.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                onUpdateButtonClick();
             }
         });
 
@@ -163,7 +179,108 @@ public class MainActivity extends Activity {
         tick = 0;
         lastDaysTick = -100;
         pathText.setText(StorageManager.activePathDescription(this));
+        refreshUpdateDot();
         uiHandler.post(poll);
+    }
+
+    // ------------------------------------------------------------------ 상단 바 업데이트 버튼 (v0.2.2)
+
+    private void refreshUpdateDot() {
+        if (updateDot == null) return;
+        updateDot.setVisibility(Updater.hasCachedUpdate(this) ? View.VISIBLE : View.GONE);
+    }
+
+    private void onUpdateButtonClick() {
+        if (updateChecking) return;
+        updateChecking = true;
+        if (btnUpdate != null) btnUpdate.setEnabled(false);
+        Toast.makeText(this, "업데이트 확인 중…", Toast.LENGTH_SHORT).show();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                Updater.ReleaseInfo info = null;
+                String fail = null;
+                try {
+                    info = Updater.checkNow(getApplicationContext());
+                } catch (Exception e) {
+                    fail = e.getMessage() == null ? "네트워크 오류" : e.getMessage();
+                }
+                final Updater.ReleaseInfo finfo = info;
+                final String ffail = fail;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        updateChecking = false;
+                        if (btnUpdate != null) btnUpdate.setEnabled(true);
+                        if (isFinishing()) return;
+                        refreshUpdateDot();
+                        if (ffail != null) {
+                            Toast.makeText(MainActivity.this, "업데이트 확인 실패: " + ffail, Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        if (Updater.isNewer(finfo)) {
+                            if (finfo.hasApk()) {
+                                showUpdateDialog(finfo);
+                            } else {
+                                Toast.makeText(MainActivity.this,
+                                        "새 버전 " + finfo.tag + " 이 있지만 APK가 첨부되지 않았습니다", Toast.LENGTH_LONG).show();
+                            }
+                        } else {
+                            String st = Prefs.getUpdateLastStatus(MainActivity.this);
+                            Toast.makeText(MainActivity.this,
+                                    st.isEmpty() ? "최신 버전입니다 (v" + BuildConfig.VERSION_NAME + ")" : st,
+                                    Toast.LENGTH_SHORT).show();
+                        }
+                    }
+                });
+            }
+        }, "sylpha-update-check").start();
+    }
+
+    private void showUpdateDialog(final Updater.ReleaseInfo info) {
+        String notes = info.notes == null ? "" : info.notes.trim();
+        if (notes.length() > 1200) notes = notes.substring(0, 1200) + "…";
+        StringBuilder msg = new StringBuilder();
+        msg.append("새 버전 ").append(info.tag).append("이 있습니다.");
+        if (info.apkSize > 0) msg.append(" (").append(Formats.formatBytes(info.apkSize)).append(")");
+        if (!notes.isEmpty()) msg.append("\n\n").append(notes);
+        new AlertDialog.Builder(this)
+                .setTitle("Sylpha 업데이트")
+                .setMessage(msg.toString())
+                .setPositiveButton("다운로드·설치", (d, w) -> downloadAndInstallFromMain(info))
+                .setNegativeButton("나중에", null)
+                .show();
+    }
+
+    private void downloadAndInstallFromMain(final Updater.ReleaseInfo info) {
+        Toast.makeText(this, "새 버전을 내려받는 중…", Toast.LENGTH_SHORT).show();
+        final String token = SecretStore.get(this, SecretStore.UPDATE_TOKEN);
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                File apk = null;
+                String fail = null;
+                try {
+                    apk = Updater.downloadApk(getApplicationContext(), info, token);
+                } catch (Exception e) {
+                    fail = e.getMessage() == null ? "네트워크 오류" : e.getMessage();
+                }
+                final File fapk = apk;
+                final String ffail = fail;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (isFinishing()) return;
+                        if (ffail != null || fapk == null) {
+                            Toast.makeText(MainActivity.this, "다운로드 실패: " + ffail, Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        Toast.makeText(MainActivity.this, "다운로드 완료 — 설치 화면을 엽니다", Toast.LENGTH_SHORT).show();
+                        Updater.installApk(MainActivity.this, fapk);
+                    }
+                });
+            }
+        }, "sylpha-update-download").start();
     }
 
     @Override

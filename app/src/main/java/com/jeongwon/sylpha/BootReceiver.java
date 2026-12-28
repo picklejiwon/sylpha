@@ -35,5 +35,7 @@ public class BootReceiver extends BroadcastReceiver {
             return;
         }
         NotificationHelper.showBootResume(app);
+        // v0.2.2: 재부팅으로 서비스가 멈춘 상태를 홈 위젯에도 반영("대기")
+        SylphaWidgetProvider.refreshWidget(app);
     }
 }

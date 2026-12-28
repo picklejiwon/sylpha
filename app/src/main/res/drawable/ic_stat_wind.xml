@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sylpha 상태 표시줄용 단색 바람결 아이콘 (v0.2.2 — 마이크 모양 대신 사용) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <!-- 바람결 1 (위, 짧은 아치) -->
+    <path
+        android:pathData="M5.4,9.7 Q10.2,5.9 15.0,9.1"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round" />
+
+    <!-- 바람결 2 (가운데, 넓은 아치) -->
+    <path
+        android:pathData="M3.6,13.3 Q11.6,8.3 19.4,13.0"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round" />
+
+    <!-- 바람결 3 (아래, 끝에 점) -->
+    <path
+        android:pathData="M5.0,17.5 H15.2"
+        android:fillColor="#00000000"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M17.0,16.05 A1.45,1.45 0 1,0 17.0,18.95 A1.45,1.45 0 1,0 17.0,16.05 Z"
+        android:fillColor="#FFFFFFFF" />
+</vector>

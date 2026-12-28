@@ -290,6 +290,7 @@ public class RecorderService extends Service {
         started = false;
         RecorderStatus.running = false;
         RecorderStatus.state = RecorderStatus.STATE_STOPPED;
+        SylphaWidgetProvider.refreshWidget(this);
         super.onDestroy();
     }
 
@@ -416,6 +417,8 @@ public class RecorderService extends Service {
         if (wakeLock != null && wakeLock.isHeld()) {
             try { wakeLock.release(); } catch (Exception ignored) {}
         }
+        // v0.2.2: 중지 즉시 위젯을 "대기"로
+        SylphaWidgetProvider.refreshWidget(this);
         stopSelf();
     }
 
@@ -783,6 +786,8 @@ public class RecorderService extends Service {
             if (!force && key.equals(lastNotifKey)) return;
             lastNotifKey = key;
             notificationManager.notify(NotificationHelper.NOTIFICATION_ID, n);
+            // v0.2.2: 상태·문구가 바뀔 때마다 홈 위젯도 같은 상태로 갱신
+            SylphaWidgetProvider.refreshWidget(this);
         } catch (Exception ignored) {}
     }
 }

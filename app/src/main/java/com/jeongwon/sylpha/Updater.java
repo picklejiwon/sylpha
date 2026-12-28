@@ -115,20 +115,29 @@ public final class Updater {
         ReleaseInfo r = fetchLatest(url, token);
         String cur = BuildConfig.VERSION_NAME;
         String status;
+        boolean newer = false;
         if (r.tag.isEmpty()) {
             status = "릴리스 태그가 비어 있습니다";
         } else if (SemVer.isNewer(r.tag, cur)) {
+            newer = true;
             status = "새 버전 " + r.tag + " 있음 (현재 v" + cur + ")";
         } else {
             status = "최신 버전입니다 (현재 v" + cur + " · 최신 " + r.tag + ")";
         }
         Prefs.setUpdateLastCheckMs(ctx, System.currentTimeMillis());
         Prefs.setUpdateLastStatus(ctx, status);
+        // v0.2.2: 상단 바 업데이트 아이콘의 빨간 점 상태를 저장(설치된 버전보다 높을 때만 남음)
+        Prefs.setUpdateLatestTag(ctx, newer ? r.tag : "");
         return r;
     }
 
     public static boolean isNewer(ReleaseInfo r) {
         return r != null && !r.tag.isEmpty() && SemVer.isNewer(r.tag, BuildConfig.VERSION_NAME);
+    }
+
+    /** 마지막 확인에서 발견한 새 버전 태그가 현재 설치 버전보다 높은지 (빨간 점 표시 조건). */
+    public static boolean hasCachedUpdate(Context ctx) {
+        return SemVer.isNewer(Prefs.getUpdateLatestTag(ctx), BuildConfig.VERSION_NAME);
     }
 
     /** APK를 cache/apk/ 로 내려받는다. */

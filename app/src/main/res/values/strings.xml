@@ -2,4 +2,7 @@
 <resources>
     <string name="app_name">Sylpha</string>
     <string name="app_subtitle">실파</string>
+    <string name="widget_label">Sylpha 상태</string>
+    <string name="widget_description">Sylpha 실행 상태와 오늘 시간을 보여 주고 전원 버튼으로 켜고 끄는 2×1 위젯</string>
+    <string name="widget_toggle_description">시작 또는 중지</string>
 </resources>

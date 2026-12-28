@@ -81,6 +81,19 @@
             </intent-filter>
         </receiver>
 
+        <!-- v0.2.2: 홈 화면 2×1 위젯 (시안 A — 은은한 다크 카드) -->
+        <receiver
+            android:name=".SylphaWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/sylpha_widget_info" />
+        </receiver>
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

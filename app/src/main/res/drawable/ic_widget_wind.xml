@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 홈 위젯 왼쪽의 민트 바람결 아이콘 (#55E6C1) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+
+    <path
+        android:pathData="M5.4,9.7 Q10.2,5.9 15.0,9.1"
+        android:fillColor="#00000000"
+        android:strokeColor="#FF55E6C1"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M3.6,13.3 Q11.6,8.3 19.4,13.0"
+        android:fillColor="#00000000"
+        android:strokeColor="#FF55E6C1"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M5.0,17.5 H15.2"
+        android:fillColor="#00000000"
+        android:strokeColor="#FF55E6C1"
+        android:strokeWidth="1.9"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M17.0,16.05 A1.45,1.45 0 1,0 17.0,18.95 A1.45,1.45 0 1,0 17.0,16.05 Z"
+        android:fillColor="#FF55E6C1" />
+</vector>

@@ -23,42 +23,23 @@ public final class NotificationHelper {
     public static void ensureChannel(Context ctx) {
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
-        if (nm.getNotificationChannel(CHANNEL_ID) != null) return;
-        NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "실파 녹음 상태", NotificationManager.IMPORTANCE_LOW);
-        ch.setDescription("Sylpha(실파) 녹음 상태 알림");
+        // v0.2.2: 채널 이름도 은은하게("Sylpha 상태") — 이미 있던 채널도 이름·설명을 갱신한다.
+        NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "Sylpha 상태", NotificationManager.IMPORTANCE_LOW);
+        ch.setDescription("Sylpha 백그라운드 상태 알림");
         ch.setShowBadge(false);
         ch.setSound(null, null);
         ch.enableVibration(false);
         nm.createNotificationChannel(ch);
     }
 
+    /** v0.2.2 시안 A: "Sylpha · 활성" / "Sylpha · 대기". */
     public static String statusTitle(int state) {
-        switch (state) {
-            case RecorderStatus.STATE_LISTENING:
-                return "말소리 대기 중";
-            case RecorderStatus.STATE_RECORDING:
-                return "녹음 중 · 말소리 저장";
-            case RecorderStatus.STATE_PAUSED_USER:
-                return "일시정지됨";
-            case RecorderStatus.STATE_PAUSED_CALL:
-                return "통화 중 일시정지";
-            default:
-                return "중지됨";
-        }
+        return StatusText.notificationTitle(state);
     }
 
+    /** v0.2.2 시안 A: "백그라운드 실행 중 · 오늘 X시간 X분" — "녹음"·"REC" 표현 없음. */
     public static String summaryText(Context ctx) {
-        int state = RecorderStatus.state;
-        if (state == RecorderStatus.STATE_PAUSED_CALL) {
-            return "마이크가 다른 앱/통화에 잡혀 잠시 멈춤 · 돌아오면 자동 재개 · 오늘 말소리 "
-                    + Formats.formatDuration(RecorderStatus.todaySpeechMs);
-        }
-        String codec = RecorderStatus.codecLabel;
-        if (codec == null || codec.isEmpty()) {
-            codec = Prefs.codecLabel("opus", Prefs.getBitrateBps(ctx));
-        }
-        return "오늘 말소리 " + Formats.formatDuration(RecorderStatus.todaySpeechMs)
-                + " · " + Formats.formatBytes(RecorderStatus.todayBytes) + " · " + codec;
+        return StatusText.notificationText(RecorderStatus.state, RecorderStatus.todaySpeechMs);
     }
 
     public static Notification build(Context ctx) {
@@ -86,7 +67,7 @@ public final class NotificationHelper {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
         Notification.Builder b = new Notification.Builder(ctx, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_stat_mic)
+                .setSmallIcon(R.drawable.ic_stat_wind)
                 .setContentTitle(title)
                 .setContentText(text)
                 .setStyle(new Notification.BigTextStyle().bigText(text))
@@ -133,7 +114,7 @@ public final class NotificationHelper {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
 
         return new Notification.Builder(ctx, BOOT_RESUME_CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_stat_mic)
+                .setSmallIcon(R.drawable.ic_stat_wind)
                 .setContentTitle(BootResumePolicy.NOTIFICATION_TITLE)
                 .setContentText(BootResumePolicy.NOTIFICATION_TEXT)
                 .setStyle(new Notification.BigTextStyle().bigText(BootResumePolicy.NOTIFICATION_TEXT))

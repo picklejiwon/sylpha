@@ -3,11 +3,20 @@
 **로컬 24시간 VAD(말소리 구간 검출) + Opus 압축 녹음 앱** — 온라인·백업·업데이트 기능은 **전부 기본 OFF**
 
 - Android 10–17 (minSdk 29 · targetSdk 34 · compileSdk 34) · Java 17 · Gradle 8.7 · AGP 8.5.2
-- 패키지: `com.jeongwon.sylpha` · 버전: **`0.2.1`** (versionCode 4)
+- 패키지: `com.jeongwon.sylpha` · 버전: **`0.2.2`** (versionCode 5)
 - **온라인 기능은 모두 기본 OFF** — 대상 스위치를 켤 때만 통신합니다. 꺼져 있으면 어떤 네트워크 요청도 보내지 않습니다.
 - 녹음·인덱스·메모는 원래처럼 기기 로컬에만 저장됩니다. (클라우드/외부 AI/STT 없음)
 - NDK 없음 · 무거운 ML 모델 없음 · 순수 Java + Android 표준 API(`AudioRecord` · `MediaCodec` · `MediaMuxer` · `JobScheduler`)만 사용.
 - APK 크기: 약 5.0 MB
+
+> **v0.2.2 변경점 — 시안 A (은은한 버전)**
+> - **조용한 상태 표시줄 알림**: 마이크 모양 아이콘(`ic_stat_mic`) 대신 **단색 바람결 벡터 아이콘(`ic_stat_wind`)** 을 쓰고, 문구를 **`Sylpha · 활성` / `Sylpha · 대기`**, **`백그라운드 실행 중 · 오늘 X시간 X분`** 으로 바꿨습니다. 알림 채널 이름도 `Sylpha 상태` 로 바뀝니다. 일시정지·통화 대기 중에는 `일시정지됨`·`잠시 멈춤`으로 표시합니다. (Android OS의 오른쪽 초록 마이크 표시 점은 시스템이 강제로 그리는 것이라 숨길 수 없습니다.)
+> - **메인 상단 바 아이콘 버튼**: 글자 없는 원형 버튼 2개 — 왼쪽 **업데이트 확인**(원형 화살표, 새 버전이 있으면 빨간 점 표시, 누르면 확인 후 새 버전이면 설치 안내 창) · 오른쪽 **설정**(기어). 제목 `Sylpha` / `실파` 는 그대로.
+> - **홈 화면 2×1 위젯(다크 카드)**: 왼쪽 민트 바람결 아이콘 · 가운데 상태 점(`#55E6C1` 활성 / 뮤트 그레이 대기) + `활성`/`대기` + `오늘 X시간 X분` · 오른쪽 원형 전원 버튼(`#1E3A36` 채움 · `#55E6C1` 테두리, 대기는 뮤트 슬레이트). 위젯 본문 탭 → `MainActivity`, 전원 버튼 탭 → 시작/중지. 위젯에는 `녹음`·`REC` 표현을 쓰지 않습니다.
+>   - `SylphaWidgetProvider`(AppWidgetProvider) · `widget_sylpha.xml`(RemoteViews) · `sylpha_widget_info.xml` · `StatusText.java`(순수 자바 문구 포맷).
+>   - 서비스 상태 변화(시작·중지·일시정지·재개·통화 대기·자정 넘김)와 부팅 수신 때 즉시 갱신하고, 실행 중에는 알림 ticker가 오늘 시간 문구가 바뀔 때마다(분 단위) 갱신합니다.
+> - 새 버전 알림 점은 `Updater.checkNow()` 가 저장하는 `update_latest_tag` 와 현재 `VERSION_NAME` 을 시맨틱 비교해 표시합니다(설치 버전이 올라가면 자동으로 사라짐 · 설정 JSON에는 포함되지 않음).
+> - v0.2.1의 재부팅 알림·v0.2.0의 SAF·백업·업데이터·메모·설정 JSON·VAD·Opus 인코딩은 그대로입니다. **배터리 모니터링은 추가하지 않았습니다.** 서명은 v0.2.0·v0.2.1과 같은 디버그 키(`SHA-256 f0258587…`)입니다.
 
 > **v0.2.1 변경점**
 > - **재부팅 후 “녹음 다시 켜기” 알림**: Android 14+의 `BOOT_COMPLETED` 백그라운드 마이크 서비스 제한을 우회하는 대신, 녹음을 켜 둔 상태에서 기기가 재부팅되면 상단에 **`Sylpha — 녹음 다시 켜기`** 알림을 띄웁니다. 알림을 한 번 탭하거나 `녹음 시작` 버튼을 누르면 `MainActivity` → `RecorderService` 로 **바로 녹음이 재개**됩니다.
@@ -254,7 +263,7 @@
 
 ## 갤럭시 Z Fold7 (Android 14–17) 설치 후 체크리스트
 
-1. **설치**: `sylpha-debug-v0.2.1.apk`를 폰으로 옮겨 설치합니다(출처를 알 수 없는 앱 설치 허용 필요). v0.2.0·v1.0.1이 설치되어 있으면 같은 패키지·서명이라 **덮어쓰기 설치**되며 녹음·설정이 유지됩니다.
+1. **설치**: `sylpha-debug-v0.2.2.apk`를 폰으로 옮겨 설치합니다(출처를 알 수 없는 앱 설치 허용 필요). v0.2.0·v0.2.1·v1.0.1이 설치되어 있으면 같은 패키지·서명이라 **덮어쓰기 설치**되며 녹음·설정이 유지됩니다.
 2. **첫 실행 → “녹음 시작”**: 마이크 권한 허용, 알림 권한 허용(Android 13+).
 3. **배터리 최적화 제외** → 설정 → “배터리 최적화 제외 요청”.
 4. **삼성 백그라운드 사용 제한 해제**: 설정 → 배터리 → 백그라운드 사용 제한 → Sylpha → “사용 안 함”.
@@ -265,7 +274,8 @@
    - 업데이트: 기본 OFF에서 “지금 확인”만 수동 동작(현재는 릴리스 미배포면 404 안내) — 릴리스 생성 후 테스트.
    - 날짜 상세 → 구간 **메모/북마크** → ZIP에 `notes.jsonl` 포함 확인.
    - 설정 JSON 내보내기 → 파일 열어 비밀번호·토큰이 없는지 확인 → 가져오기.
-7. **v0.2.1 재부팅 알림 확인**: 녹음을 켠 상태에서 폰을 재부팅 → 잠금 해제 후 상단 알림에 “Sylpha — 녹음 다시 켜기”가 뜨는지 확인 → 알림 탭 → 앱이 열리며 바로 “녹음 중지” 상태(녹음 재개)가 되는지 확인. 이어서 앱에서 직접 “녹음 중지” → 재부팅 → 알림이 **뜨지 않는지** 확인. 설정의 “재부팅 후 녹음 재개 알림” 스위치로도 켜고 끌 수 있습니다.
+7. **v0.2.1 재부팅 알림 확인**: 녹음을 켠 상태에서 폰을 재부팅 → 잠금 해제 후 상단 알림에 “Sylpha — 녹음 다시 켜기”가 뜨는지 확인 → 알림 탭 → 앱이 열리며 바로 “녹음 중지” 상태(녹음 재개)가 되는지 확인. 이어서 앱에서 직접 “녹음 중지” → 재부팅 → 알림이 **뜨지 않는지** 확인. 설정의 “재부팅 후 녹음 재개” 스위치로도 켜고 끌 수 있습니다.
+8. **v0.2.2 시안 A 확인**: ① 녹음 중 상단 알림이 바람결 아이콘 + `Sylpha · 활성` / `백그라운드 실행 중 · 오늘 …` 으로 보이는지(마이크 모양 없음), ② 메인 상단 오른쪽 원형 아이콘 버튼 2개(업데이트 확인·설정), ③ 홈 화면 빈 곳 길게 누르기 → 위젯 → Sylpha → 2×1 위젯 추가 → `활성`/`대기`·`오늘 …`·원형 전원 버튼 확인 → 전원 버튼으로 시작·중지가 되는지, ④ 위젯 본문 탭으로 앱이 열리는지, ⑤ 새 버전이 있을 때 업데이트 아이콘에 빨간 점이 뜨고 탭하면 확인·설치 안내 창이 뜨는지.
 
 ### 설정 항목 요약
 
@@ -296,11 +306,11 @@ sylpha/
 ├── gradle.properties                  ← android.useAndroidX=true 등
 ├── README.md
 └── app/
-    ├── build.gradle                   ← compileSdk 34 · minSdk 29 · targetSdk 34 · Java 17 · v0.2.1(4)
+    ├── build.gradle                   ← compileSdk 34 · minSdk 29 · targetSdk 34 · Java 17 · v0.2.2(5)
     ├── proguard-rules.pro
     └── src/
         ├── main/
-        │   ├── AndroidManifest.xml    ← 권한 10종(+AndroidX 자동) · RecorderService · BackupJobService · BootReceiver · FileProvider
+        │   ├── AndroidManifest.xml    ← 권한 10종(+AndroidX 자동) · RecorderService · BackupJobService · BootReceiver · SylphaWidgetProvider · FileProvider
         │   ├── java/com/jeongwon/sylpha/
         │   │   ├── Prefs.java             설정(SharedPreferences) + 고정 VAD 파라미터 + 백업 정책 로드/저장
         │   │   ├── SecretStore.java       비밀번호·토큰 전용 저장소 (Android Keystore AES-GCM)
@@ -309,11 +319,13 @@ sylpha/
         │   │   ├── VadProcessor.java      ★ 순수 자바 적응형 VAD 상태 기계 (Android 의존 없음)
         │   │   ├── AudioSegmentEncoder.java ★ MediaCodec(Opus→AAC 대체) + MediaMuxer(Ogg→MP4)
         │   │   ├── StorageManager.java    경로·index·stats·notes·목록·삭제·ZIP · 내부/SAF 이중 저장
-        │   │   ├── NotificationHelper.java 상시 알림 채널·내용·버튼 + 재부팅 “녹음 다시 켜기” 알림(v0.2.1)
+        │   │   ├── NotificationHelper.java 상시 알림 채널·내용·버튼 — 조용한 문구(StatusText) + 바람결 아이콘 + 재부팅 “녹음 다시 켜기” 알림(v0.2.1)
+        │   │   ├── StatusText.java        ★ 위젯·알림 문구 포맷 — 활성/대기·오늘 X시간 X분 (순수 자바 — v0.2.2)
+        │   │   ├── SylphaWidgetProvider.java ★ 홈 화면 2×1 위젯 — 상태·오늘 시간·전원 토글·탭 시 앱 열기 (v0.2.2)
         │   │   ├── BootReceiver.java      ★ 부팅 완료 수신 → “녹음 다시 켜기” 알림만 표시(v0.2.1)
         │   │   ├── BootResumePolicy.java  ★ 재부팅 알림 규칙·문구 (순수 자바 — v0.2.1)
         │   │   ├── RecorderService.java   ★ 포그라운드 서비스·오디오 루프·통화 감지·재개
-        │   │   ├── MainActivity.java      메인(상태·미터·시작/중지·오늘 요약·최근 날짜)
+        │   │   ├── MainActivity.java      메인(상태·미터·시작/중지·오늘 요약·최근 날짜) + 원형 업데이트/설정 버튼·빨간 점(v0.2.2)
         │   │   ├── SettingsActivity.java  설정(녹음·저장 폴더·백업·업데이터·설정 JSON)
         │   │   ├── DayDetailActivity.java 날짜 상세(재생·공유·삭제·메모/북마크, ZIP)
         │   │   ├── BackupPolicy.java      ★ 백업 정책 모델 (순수 자바 — 직렬화·정규화)
@@ -328,18 +340,19 @@ sylpha/
         │   │   ├── Updater.java           GitHub Releases 확인·APK 다운로드·설치 화면
         │   │   └── SettingsJson.java      ★ 설정 JSON 내보내기/가져오기 — 비밀값 제외 (순수 자바)
         │   └── res/
-        │       ├── layout/     activity_main · activity_settings · activity_day_detail · item_day · item_segment
-        │       ├── drawable/   카드·칩·버튼·알약 배지·아이콘 벡터 (런처: ic_launcher_background/foreground/monochrome)
+        │       ├── layout/     activity_main · activity_settings · activity_day_detail · item_day · item_segment · widget_sylpha(2×1 위젯)
+        │       ├── drawable/   카드·칩·버튼·알약 배지·아이콘 벡터 (런처: ic_launcher_background/foreground/monochrome · 상태 아이콘 ic_stat_wind · 상단 바 ic_refresh/ic_settings_gear/bg_circle_icon/bg_dot_red · 위젯 widget_bg_card/widget_bg_power_on/off/widget_dot_on/off/ic_widget_wind/ic_widget_power_on/off)
         │       ├── mipmap-anydpi-v26/ic_launcher.xml (적응형 아이콘 — 바람결 + 말소리 파형)
         │       ├── values/     colors · strings · styles
-        │       └── xml/        file_paths(FileProvider — Sylpha/ · export/ · apk/) · backup_rules · data_extraction_rules
+        │       └── xml/        file_paths(FileProvider — Sylpha/ · export/ · apk/) · sylpha_widget_info(위젯 2×1) · backup_rules · data_extraction_rules
         └── test/java/com/jeongwon/sylpha/
             ├── VadProcessorTest.java   ← VAD 7개
             ├── SemVerTest.java         ← 버전 비교 7개
             ├── BackupPolicyTest.java   ← 백업 정책 6개
             ├── UploadStateTest.java    ← 업로드 매니페스트 5개
             ├── SettingsJsonTest.java   ← 설정 JSON 비밀값 제외 5개
-            └── BootResumePolicyTest.java ← 재부팅 알림 규칙 5개   (합계 35개)
+            ├── BootResumePolicyTest.java ← 재부팅 알림 규칙 5개
+            └── StatusTextTest.java     ← 위젯·알림 문구 포맷 7개   (합계 42개)
 ```
 
 의존성: `androidx.core:core:1.13.1`(FileProvider) · `androidx.documentfile:documentfile:1.0.1`(SAF) · 테스트용 `junit:junit:4.13.2` · `org.json:json:20240303`(테스트 전용).
@@ -350,7 +363,7 @@ sylpha/
 
 ```bash
 export JAVA_HOME=<JDK 17>  ANDROID_HOME=<Android SDK (platform 34 · build-tools 34.0.0)>
-gradle testDebugUnitTest      # 단위 테스트 35개 (VAD·SemVer·BackupPolicy·UploadState·SettingsJson·BootResumePolicy)
+gradle testDebugUnitTest      # 단위 테스트 42개 (VAD·SemVer·BackupPolicy·UploadState·SettingsJson·BootResumePolicy·StatusText)
 gradle lintDebug              # Lint — 오류 0
 gradle assembleDebug          # → app/build/outputs/apk/debug/app-debug.apk
 ```
@@ -361,7 +374,9 @@ GitHub Actions(`.github/workflows/build.yml`)는 `main` push 시 `assembleDebug`
 
 ## 알려진 한계와 주의
 
-- **실기기(Z Fold7) 테스트 미완료** — v0.2.1의 재부팅 후 알림·바로 재개는 코드·단위 테스트·린트·빌드까지만 검증했습니다. 첫 실기기 확인 항목은 위 체크리스트 7번(재부팅 알림), v0.2.0 기능은 6번입니다.
+- **실기기(Z Fold7) 테스트 미완료** — v0.2.2의 위젯·조용한 알림·상단 바 아이콘 버튼·업데이트 점은 코드·단위 테스트·린트·빌드까지만 검증했습니다. 첫 실기기 확인 항목은 위 체크리스트 8번(v0.2.2), 7번(재부팅 알림), 6번(v0.2.0 기능)입니다.
+- **OS 마이크 표시** — Android 12+는 마이크를 쓰는 동안 상태 표시줄 오른쪽에 초록 점을 시스템이 직접 표시하며, 앱에서 숨길 수 없습니다. 왼쪽 아이콘·문구만 은은하게 바꾼 것입니다.
+- **위젯 갱신 주기** — 위젯의 `오늘 X시간 X분`은 서비스가 실행 중일 때 알림 ticker(약 1.5초)가 문구 변화를 감지해 분 단위로 갱신합니다. 서비스가 꺼져 있으면(대기) 위젯을 누르거나 부팅·앱 상태가 바뀔 때 저장된 오늘 기록으로 다시 그립니다.
 - **Google Drive는 스텁** — OAuth Client ID/Folder ID 입력 UI와 정책 자리만 있고 실제 OAuth 인증·업로드는 구현되지 않았습니다. 백업 실행 시 전송하지 않고 건너뜀 메모만 남깁니다.
 - **재부팅 후 녹음 재개** — Android 14+ 정책상 부팅 직후 마이크 포그라운드 서비스를 자동 시작할 수 없어, 부팅 완료 수신 시에는 **알림만** 띄웁니다(사용자가 한 번 탭해야 녹음이 재개됨). 삼성의 강제 절전 대상으로 지정되거나 앱을 “강제 종료”한 경우에는 부팅 브로드캐스트가 오지 않아 알림이 뜨지 않을 수 있습니다. 알림 권한(`POST_NOTIFICATIONS`)이 꺼져 있어도 알림이 표시되지 않습니다.
 - **예약 백업과 재부팅** — 예약 백업의 `JobScheduler`는 여전히 `setPersisted(false)`라 재부팅 후에는 Sylpha 앱을 한 번 열면 MainActivity가 예약을 다시 잡습니다. (v0.2.1의 `RECEIVE_BOOT_COMPLETED`는 재부팅 알림 전용입니다.)

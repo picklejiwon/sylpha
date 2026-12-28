@@ -21,4 +21,15 @@
     <color name="on_hero">#FFFFFF</color>
     <color name="on_hero_dim">#B8FFFFFF</color>
     <color name="on_hero_track">#33FFFFFF</color>
+
+    <!-- v0.2.2 시안 A: 은은한 2×1 위젯 · 상단 바 원형 버튼 -->
+    <color name="widget_bg">#FF10181C</color>
+    <color name="widget_stroke">#FF223035</color>
+    <color name="widget_mint">#FF55E6C1</color>
+    <color name="widget_mint_fill">#FF1E3A36</color>
+    <color name="widget_slate_fill">#FF182226</color>
+    <color name="widget_slate_stroke">#FF3E4C50</color>
+    <color name="widget_muted">#FF66757A</color>
+    <color name="widget_text">#FFF2F7F5</color>
+    <color name="widget_text_dim">#FF9FB0AE</color>
 </resources>
