@@ -54,14 +54,20 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
+        <!-- v0.2.5: 전체 녹음 시간 · 실제 음성 시간 · 저장 용량을 한 줄로 — 공간에 맞게 글자 크기 자동 축소 -->
         <TextView
             android:id="@+id/widget_today"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="3dp"
+            android:autoSizeMaxTextSize="12sp"
+            android:autoSizeMinTextSize="7sp"
+            android:autoSizeStepGranularity="1sp"
+            android:autoSizeTextType="uniform"
+            android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:text="오늘 0분"
+            android:text="전체 0분 · 음성 0분 · 0B"
             android:textColor="@color/widget_text_dim"
             android:textSize="12sp" />
     </LinearLayout>

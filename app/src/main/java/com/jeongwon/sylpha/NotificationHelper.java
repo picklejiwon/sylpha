@@ -39,7 +39,13 @@ public final class NotificationHelper {
 
     /** v0.2.2 시안 A: "백그라운드 실행 중 · 오늘 X시간 X분" — "녹음"·"REC" 표현 없음. */
     public static String summaryText(Context ctx) {
-        return StatusText.notificationText(RecorderStatus.state, RecorderStatus.todaySpeechMs);
+        // v0.2.5: 녹음 중에는 진행 중인 말소리 구간까지 합쳐 표시 — 문구가 1분 단위로 바뀔 때 위젯도 함께 갱신된다.
+        long now = System.currentTimeMillis();
+        long ms = RecorderStatus.todaySpeechMs;
+        if (RecorderStatus.running && Formats.dayKey(now).equals(RecorderStatus.todayDay)) {
+            ms = RecorderStatus.todaySpeechLiveMs(ms, now);
+        }
+        return StatusText.notificationText(RecorderStatus.state, ms);
     }
 
     public static Notification build(Context ctx) {

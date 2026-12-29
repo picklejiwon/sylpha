@@ -96,13 +96,23 @@ public class SylphaWidgetProvider extends AppWidgetProvider {
         long now = System.currentTimeMillis();
         String today = Formats.dayKey(now);
         long speechMs;
+        long silenceMs;
+        long bytes;
         if (RecorderStatus.running && today.equals(RecorderStatus.todayDay)) {
-            speechMs = RecorderStatus.todaySpeechMs;
+            // v0.2.5: 저장 완료분 + 지금 진행 중인 말소리·무음 구간의 오늘 몫까지 반영
+            speechMs = RecorderStatus.todaySpeechLiveMs(RecorderStatus.todaySpeechMs, now);
+            silenceMs = RecorderStatus.todaySilenceLiveMs(RecorderStatus.todaySilenceMs, now);
+            bytes = RecorderStatus.todayBytes;
         } else {
             try {
-                speechMs = StorageManager.dayStats(ctx, today).speechMs;
+                StorageManager.DayStats ds = StorageManager.dayStats(ctx, today);
+                speechMs = ds.speechMs;
+                silenceMs = ds.silenceMs;
+                bytes = ds.totalBytes;
             } catch (Exception e) {
                 speechMs = 0L;
+                silenceMs = 0L;
+                bytes = 0L;
             }
         }
 
@@ -111,7 +121,8 @@ public class SylphaWidgetProvider extends AppWidgetProvider {
                 active ? R.drawable.widget_dot_on : R.drawable.widget_dot_off);
         rv.setTextViewText(R.id.widget_state, StatusText.widgetLabel(state));
         rv.setTextColor(R.id.widget_state, active ? 0xFFF2F7F5 : 0xFFA3B0B2);
-        rv.setTextViewText(R.id.widget_today, StatusText.todayShort(speechMs));
+        rv.setTextViewText(R.id.widget_today,
+                StatusText.widgetSummary(speechMs + silenceMs, speechMs, bytes));
         rv.setTextColor(R.id.widget_today, active ? 0xFF9FB0AE : 0xFF7F8C8F);
         rv.setImageViewResource(R.id.widget_power,
                 active ? R.drawable.ic_widget_power_on : R.drawable.ic_widget_power_off);

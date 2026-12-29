@@ -87,4 +87,35 @@ public class StatusTextTest {
             assertFalse(today.contains("녹음"));
         }
     }
+
+    // ------------------------------------------------------------------ v0.2.5: 위젯 요약 한 줄
+
+    @Test
+    public void compactDurationShowsSecondsUnderOneMinute() {
+        assertEquals("0초", StatusText.compactDuration(0));
+        assertEquals("45초", StatusText.compactDuration(45_900));
+        assertEquals("59초", StatusText.compactDuration(59_999));
+        assertEquals("1분", StatusText.compactDuration(60_000));
+        assertEquals("12분", StatusText.compactDuration(12 * 60_000L + 59_000));
+        assertEquals("1시간 24분", StatusText.compactDuration(84 * 60_000L));
+        assertEquals("0초", StatusText.compactDuration(-5));
+    }
+
+    @Test
+    public void compactBytesFormatsKbMbGb() {
+        assertEquals("0B", StatusText.compactBytes(0));
+        assertEquals("512B", StatusText.compactBytes(512));
+        assertEquals("1.2KB", StatusText.compactBytes(1229));
+        assertEquals("360KB", StatusText.compactBytes(360 * 1024));
+        assertEquals("1.5MB", StatusText.compactBytes(1536 * 1024));
+        assertEquals("1.25GB", StatusText.compactBytes(1280L * 1024 * 1024));
+        assertEquals("0B", StatusText.compactBytes(-1));
+    }
+
+    @Test
+    public void widgetSummaryShowsTotalSpeechAndBytes() {
+        String s = StatusText.widgetSummary(12 * 60_000L, 3 * 60_000L, 360 * 1024);
+        assertEquals("전체 12분 · 음성 3분 · 360KB", s);
+        assertEquals("전체 0초 · 음성 0초 · 0B", StatusText.widgetSummary(0, 0, 0));
+    }
 }

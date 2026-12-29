@@ -38,6 +38,44 @@ public final class StatusText {
         return isActive(state) ? "활성" : "대기";
     }
 
+    // ------------------------------------------------------------------ v0.2.5: 위젯 요약 한 줄
+
+    /**
+     * 위젯용 짧은 시간 표기.
+     * 1분 미만이면 초("45초") — 녹음 중 실시간으로 올라가는 것이 보이게,
+     * 1시간 이상이면 "1시간 24분", 그 외 "12분".
+     */
+    public static String compactDuration(long ms) {
+        if (ms < 0) ms = 0;
+        long totalSec = ms / 1000L;
+        if (totalSec < 60L) return String.format(Locale.KOREA, "%d초", totalSec);
+        long totalMin = totalSec / 60L;
+        long h = totalMin / 60L;
+        long m = totalMin % 60L;
+        if (h > 0) return String.format(Locale.KOREA, "%d시간 %d분", h, m);
+        return String.format(Locale.KOREA, "%d분", m);
+    }
+
+    /** 위젯용 짧은 용량 표기: "360KB" · "1.2MB" · "1.25GB". */
+    public static String compactBytes(long bytes) {
+        if (bytes < 0) bytes = 0;
+        if (bytes < 1024L) return bytes + "B";
+        double kb = bytes / 1024.0;
+        if (kb < 1024.0) {
+            if (kb >= 100.0) return String.format(Locale.US, "%.0fKB", kb);
+            return String.format(Locale.US, "%.1fKB", kb);
+        }
+        double mb = kb / 1024.0;
+        if (mb < 1024.0) return String.format(Locale.US, "%.1fMB", mb);
+        return String.format(Locale.US, "%.2fGB", mb / 1024.0);
+    }
+
+    /** 위젯 아래 한 줄: "전체 12분 · 음성 3분 · 360KB". */
+    public static String widgetSummary(long totalMs, long speechMs, long bytes) {
+        return "전체 " + compactDuration(totalMs) + " · 음성 " + compactDuration(speechMs)
+                + " · " + compactBytes(bytes);
+    }
+
     /** 상태 표시줄 알림 제목: "Sylpha · 활성" / "Sylpha · 대기". */
     public static String notificationTitle(int state) {
         return isActive(state) ? "Sylpha · 활성" : "Sylpha · 대기";

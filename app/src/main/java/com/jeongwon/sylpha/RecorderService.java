@@ -170,6 +170,8 @@ public class RecorderService extends Service {
     private final VadProcessor.Listener vadListener = new VadProcessor.Listener() {
         @Override
         public void onSegmentStart(long startMs, List<short[]> bufferedPcm, long speechMs) {
+            // v0.2.5: 무음 구간이 끝나고 말소리 구간이 열린다 — 실시간 무음 누적 중지
+            RecorderStatus.openSilenceStartMs = RecorderStatus.NONE;
             if (!openEncoderAt(startMs)) return;
             boolean ok = feedAll(bufferedPcm);
             if (!ok && encoder == null && !lastOpenAac && Prefs.isOpusUnavailable(RecorderService.this)) {
@@ -212,6 +214,8 @@ public class RecorderService extends Service {
             if (endMs <= startMs) return;
             String day = Formats.dayKey(startMs);
             StorageManager.appendSilence(RecorderService.this, day, startMs, endMs);
+            // v0.2.5: 방금 저장된 무음은 todaySilenceMs에 반영됐으므로 열려 있는 무음 시작을 endMs로 옮긴다(이중 합산 방지).
+            RecorderStatus.openSilenceStartMs = endMs;
             refreshTodayStatus();
         }
 
@@ -331,7 +335,8 @@ public class RecorderService extends Service {
         started = false;
         RecorderStatus.running = false;
         RecorderStatus.state = RecorderStatus.STATE_STOPPED;
-        RecorderStatus.openSegmentStartMs = 0;
+        RecorderStatus.openSegmentStartMs = RecorderStatus.NONE;
+        RecorderStatus.openSilenceStartMs = RecorderStatus.NONE;
         SylphaWidgetProvider.refreshWidget(this);
         super.onDestroy();
     }
@@ -359,7 +364,8 @@ public class RecorderService extends Service {
         RecorderStatus.running = true;
         RecorderStatus.state = RecorderStatus.STATE_LISTENING;
         RecorderStatus.lastError = "";
-        RecorderStatus.openSegmentStartMs = 0;
+        RecorderStatus.openSegmentStartMs = RecorderStatus.NONE;
+        RecorderStatus.openSilenceStartMs = RecorderStatus.NONE;
         try {
             // 마이크 포그라운드 서비스 타입은 Android 11(API 30)부터 — Android 10에서는 기본 타입으로 시작
             if (Build.VERSION.SDK_INT >= 30) {
@@ -385,6 +391,8 @@ public class RecorderService extends Service {
         long now = System.currentTimeMillis();
         VadProcessor v = vad;
         if (v != null) v.resetAll(now);
+        // v0.2.5: VAD가 무음 구간을 열고 시작한다 — 실시간 무음 누적 시작
+        RecorderStatus.openSilenceStartMs = now;
         StorageManager.appendStatus(this, Formats.dayKey(now), now, "started", "v" + BuildConfig.VERSION_NAME);
         refreshTodayStatus();
         applyRetention();
@@ -411,6 +419,8 @@ public class RecorderService extends Service {
         if (RecorderStatus.state == RecorderStatus.STATE_PAUSED_CALL) {
             // 통화 대기 중 사용자가 멈춤 → 사용자 일시정지로 전환
             RecorderStatus.state = RecorderStatus.STATE_PAUSED_USER;
+            RecorderStatus.openSegmentStartMs = RecorderStatus.NONE;
+            RecorderStatus.openSilenceStartMs = RecorderStatus.NONE;
             long now = System.currentTimeMillis();
             StorageManager.appendStatus(this, Formats.dayKey(now), now, "paused_user", "user");
             updateNotification(true);
@@ -449,7 +459,8 @@ public class RecorderService extends Service {
         started = false;
         RecorderStatus.running = false;
         RecorderStatus.state = RecorderStatus.STATE_STOPPED;
-        RecorderStatus.openSegmentStartMs = 0;
+        RecorderStatus.openSegmentStartMs = RecorderStatus.NONE;
+        RecorderStatus.openSilenceStartMs = RecorderStatus.NONE;
         RecorderStatus.db = -100.0;
         RecorderStatus.voiced = false;
         mainHandler.removeCallbacks(ticker);
@@ -546,6 +557,9 @@ public class RecorderService extends Service {
             } catch (Exception ignored) {}
             VadProcessor v = vad;
             if (v != null) v.reset(openNow);
+            // v0.2.5: 세션 시작·재개 시 VAD가 무음 구간을 openNow부터 연다 — 실시간 무음 누적 시작
+            RecorderStatus.openSegmentStartMs = RecorderStatus.NONE;
+            RecorderStatus.openSilenceStartMs = openNow;
             RecorderStatus.state = RecorderStatus.STATE_LISTENING;
             RecorderStatus.db = -100.0;
             RecorderStatus.voiced = false;
@@ -608,6 +622,9 @@ public class RecorderService extends Service {
                 // 일시정지 중에는 이어폰이 통화(HFP) 모드로 묶이지 않게 블루투스 라우팅을 해제한다
                 releaseBluetoothRouting();
                 RecorderStatus.state = RecorderStatus.STATE_PAUSED_USER;
+                // v0.2.5: 일시정지 중에는 실시간 누적을 멈춘다(열린 구간은 flush가 이미 닫았다)
+                RecorderStatus.openSegmentStartMs = RecorderStatus.NONE;
+                RecorderStatus.openSilenceStartMs = RecorderStatus.NONE;
                 StorageManager.appendStatus(this, Formats.dayKey(now), now, "paused_user", "user");
                 mainHandler.post(new Runnable() {
                     @Override
@@ -620,6 +637,9 @@ public class RecorderService extends Service {
                 // 다른 앱·통화에 마이크를 반납할 때도 라우팅을 해제한다
                 releaseBluetoothRouting();
                 RecorderStatus.state = RecorderStatus.STATE_PAUSED_CALL;
+                // v0.2.5: 통화 대기 중에는 실시간 누적을 멈춘다(열린 구간은 flush가 이미 닫았다)
+                RecorderStatus.openSegmentStartMs = RecorderStatus.NONE;
+                RecorderStatus.openSilenceStartMs = RecorderStatus.NONE;
                 String reason = callReason != null ? callReason : "mic_busy";
                 callReason = null;
                 StorageManager.appendStatus(this, Formats.dayKey(now), now, "paused_call", reason);
@@ -956,6 +976,8 @@ public class RecorderService extends Service {
     // ------------------------------------------------------------------ 인코더·인덱스 (오디오 스레드)
 
     private boolean openEncoderAt(long startMs) {
+        // v0.2.5: 말소리 구간이 열리면 무음 열린 구간은 없다
+        RecorderStatus.openSilenceStartMs = RecorderStatus.NONE;
         String day = Formats.dayKey(startMs);
         // 기본 저장소: 날짜 폴더 그대로 · SAF 선택 폴더: 캐시 임시 폴더에 인코딩 후 publishAudio()로 복사
         File dir = StorageManager.encoderDir(this, day);
@@ -984,7 +1006,7 @@ public class RecorderService extends Service {
             return true;
         } catch (IOException e) {
             encoder = null;
-            RecorderStatus.openSegmentStartMs = 0;
+            RecorderStatus.openSegmentStartMs = RecorderStatus.NONE;
             long now = System.currentTimeMillis();
             StorageManager.appendStatus(this, day, now, "encoder_error", shortMsg(e.getMessage()));
             refreshTodayStatus();
@@ -1022,7 +1044,7 @@ public class RecorderService extends Service {
         try { enc.abort(); } catch (Exception ignored) {}
         if (encoder == enc) {
             encoder = null;
-            RecorderStatus.openSegmentStartMs = 0;
+            RecorderStatus.openSegmentStartMs = RecorderStatus.NONE;
         }
         long now = System.currentTimeMillis();
         String day = segDay != null ? segDay : Formats.dayKey(now);
@@ -1033,7 +1055,12 @@ public class RecorderService extends Service {
     private void closeCurrentEncoder(long endMs) {
         AudioSegmentEncoder enc = encoder;
         encoder = null;
-        if (enc == null) return;
+        if (enc == null) {
+            // v0.2.5: 열린 말소리 구간이 없으니 실시간 누적 해제, 무음 구간은 endMs부터 이어진다
+            RecorderStatus.openSegmentStartMs = RecorderStatus.NONE;
+            RecorderStatus.openSilenceStartMs = endMs;
+            return;
+        }
         long start = segStartMs;
         String day = segDay != null ? segDay : Formats.dayKey(start);
         try {
@@ -1058,7 +1085,9 @@ public class RecorderService extends Service {
         }
         segStartMs = -1;
         segDay = null;
-        RecorderStatus.openSegmentStartMs = 0;
+        // v0.2.5: 닫힌 구간은 저장됐으므로 실시간 말소리 누적 해제 → 무음 구간이 endMs부터 이어진다
+        RecorderStatus.openSegmentStartMs = RecorderStatus.NONE;
+        RecorderStatus.openSilenceStartMs = endMs;
         refreshTodayStatus();
     }
 

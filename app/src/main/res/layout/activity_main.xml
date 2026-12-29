@@ -250,6 +250,7 @@
                 android:textSize="15sp"
                 android:textStyle="bold" />
 
+            <!-- v0.2.5: 전체 녹음 시간(말소리 + 무음 대기) -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -260,7 +261,33 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="말소리 저장 시간"
+                    android:text="전체 녹음 시간"
+                    android:textColor="@color/text_quiet"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:id="@+id/today_total"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:fontFeatureSettings="tnum"
+                    android:text="0초"
+                    android:textColor="@color/text_primary"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- v0.2.5: 실제 음성 시간(저장 완료분 + 진행 중 말소리 구간) -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="실제 음성 시간"
                     android:textColor="@color/text_quiet"
                     android:textSize="13sp" />
 
@@ -310,7 +337,7 @@
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
-                    android:text="오늘 용량"
+                    android:text="저장 용량"
                     android:textColor="@color/text_quiet"
                     android:textSize="13sp" />
 

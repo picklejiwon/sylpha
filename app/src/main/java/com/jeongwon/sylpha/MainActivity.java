@@ -44,6 +44,7 @@ public class MainActivity extends Activity {
     private TextView btnToggle;
     private TextView btnPause;
     private TextView todayTitle;
+    private TextView todayTotal;
     private TextView todaySpeech;
     private TextView todaySilence;
     private TextView todaySize;
@@ -66,6 +67,8 @@ public class MainActivity extends Activity {
         @Override
         public void run() {
             refreshUi();
+            // v0.2.5: 녹음 중에는 300ms마다 메모리 값만으로 오늘 시간·용량을 실시간 누적 표시(디스크/SAF 접근 없음)
+            refreshTodayLive();
             tick++;
             if (tick - lastDaysTick >= 10) {
                 lastDaysTick = tick;
@@ -91,6 +94,7 @@ public class MainActivity extends Activity {
         btnToggle = findViewById(R.id.btn_toggle);
         btnPause = findViewById(R.id.btn_pause);
         todayTitle = findViewById(R.id.today_title);
+        todayTotal = findViewById(R.id.today_total);
         todaySpeech = findViewById(R.id.today_speech);
         todaySilence = findViewById(R.id.today_silence);
         todaySize = findViewById(R.id.today_size);
@@ -458,8 +462,9 @@ public class MainActivity extends Activity {
         if (todayProgress != null) {
             long openStart = RecorderStatus.openSegmentStartMs;
             if (running && st == RecorderStatus.STATE_RECORDING && openStart > 0) {
-                long openMs = Math.max(0L, System.currentTimeMillis() - openStart);
-                todayProgress.setText("지금 말소리 구간 저장 중 · " + Formats.formatDuration(openMs));
+                // v0.2.5: 자정을 넘겨 열린 구간도 오늘 몫만 표시(liveTodaySpeechMs와 같은 기준)
+                long openMs = RecorderStatus.liveTodaySpeechMs(System.currentTimeMillis());
+                todayProgress.setText("이번 구간 저장 중 · " + Formats.formatDuration(openMs));
                 todayProgress.setVisibility(View.VISIBLE);
             } else {
                 todayProgress.setVisibility(View.GONE);
@@ -485,16 +490,53 @@ public class MainActivity extends Activity {
         }
     }
 
+    /**
+     * v0.2.5: 녹음 중일 때 오늘 요약(전체 녹음 시간·실제 음성 시간·무음 구간·저장 용량)을
+     * 300ms마다 메모리 값(RecorderStatus)만으로 실시간 누적 표시한다. 디스크·SAF 읽기 없음.
+     */
+    private void refreshTodayLive() {
+        if (!RecorderStatus.running) return;
+        long now = System.currentTimeMillis();
+        if (!Formats.dayKey(now).equals(RecorderStatus.todayDay)) return; // 자정 직후 — refreshTodayCard가 정리
+        long speechMs = RecorderStatus.todaySpeechLiveMs(RecorderStatus.todaySpeechMs, now);
+        long silenceMs = RecorderStatus.todaySilenceLiveMs(RecorderStatus.todaySilenceMs, now);
+        long openSpeechMs = RecorderStatus.liveTodaySpeechMs(now);
+        if (todayTotal != null) todayTotal.setText(Formats.formatDuration(speechMs + silenceMs));
+        todaySpeech.setText(Formats.formatDuration(speechMs));
+        todaySilence.setText(Formats.formatDuration(silenceMs) + " · 타임스탬프만");
+        todaySize.setText(sizeWithPending(RecorderStatus.todayBytes, openSpeechMs));
+    }
+
+    /** v0.2.5: 저장 완료 바이트(실제 파일) + 진행 중 말소리 구간 추정 용량 — 완료분과 추정분을 구분해 표기. */
+    private String sizeWithPending(long savedBytes, long openSpeechMs) {
+        String saved = Formats.formatBytes(savedBytes);
+        long est = estimateOpenBytes(openSpeechMs);
+        if (est <= 0) return saved;
+        return saved + " (+약 " + Formats.formatBytes(est) + ")";
+    }
+
+    /** 진행 중 말소리 구간의 예상 용량: 비트레이트(bps) ÷ 8 × 초. */
+    private long estimateOpenBytes(long openSpeechMs) {
+        if (openSpeechMs <= 0) return 0L;
+        int bps = Prefs.getBitrateBps(this);
+        if (bps <= 0) return 0L;
+        return (long) bps / 8L * openSpeechMs / 1000L;
+    }
+
     private void refreshTodayCard() {
-        String today = Formats.dayKey(System.currentTimeMillis());
+        long now = System.currentTimeMillis();
+        String today = Formats.dayKey(now);
         long speechMs;
         long silenceMs;
         long bytes;
+        long openSpeechMs = 0L;
         String codecLabel;
         if (RecorderStatus.running && today.equals(RecorderStatus.todayDay)) {
-            speechMs = RecorderStatus.todaySpeechMs;
-            silenceMs = RecorderStatus.todaySilenceMs;
+            // v0.2.5: 저장 완료분 + 열려 있는 구간(말소리·무음)의 오늘 몫
+            speechMs = RecorderStatus.todaySpeechLiveMs(RecorderStatus.todaySpeechMs, now);
+            silenceMs = RecorderStatus.todaySilenceLiveMs(RecorderStatus.todaySilenceMs, now);
             bytes = RecorderStatus.todayBytes;
+            openSpeechMs = RecorderStatus.liveTodaySpeechMs(now);
             codecLabel = RecorderStatus.codecLabel;
         } else {
             StorageManager.DayStats ds = StorageManager.dayStats(this, today);
@@ -506,9 +548,10 @@ public class MainActivity extends Activity {
         }
 
         todayTitle.setText("오늘 요약 · " + Formats.formatDayHuman(today, today));
+        if (todayTotal != null) todayTotal.setText(Formats.formatDuration(speechMs + silenceMs));
         todaySpeech.setText(Formats.formatDuration(speechMs));
         todaySilence.setText(Formats.formatDuration(silenceMs) + " · 타임스탬프만");
-        todaySize.setText(Formats.formatBytes(bytes));
+        todaySize.setText(sizeWithPending(bytes, openSpeechMs));
         if (codecLabel == null || codecLabel.isEmpty()) {
             todayCodec.setText(Prefs.codecLabel("opus", Prefs.getBitrateBps(this)) + " (예정)");
         } else {
@@ -516,7 +559,6 @@ public class MainActivity extends Activity {
         }
 
         // 지금까지 경과한 오늘 시간을 16kHz WAV로 저장했다면 필요한 용량과 비교
-        long now = System.currentTimeMillis();
         Calendar cal = Calendar.getInstance();
         cal.setTimeInMillis(now);
         cal.set(Calendar.HOUR_OF_DAY, 0);
