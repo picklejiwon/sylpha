@@ -49,6 +49,11 @@ public final class RecorderStatus {
     /** v0.2.5: 지금 이어지고 있는(아직 저장 전인) 무음 구간의 시작 시각(epoch ms). 없으면 -1. */
     public static volatile long openSilenceStartMs = NONE;
 
+    /** v0.2.6: 현재 사용 중인 입력 마이크 라우트 (MicRoutePolicy.ROUTE_*). 메인 화면 상태 표시용. */
+    public static volatile int micRoute = MicRoutePolicy.ROUTE_BUILTIN;
+    /** v0.2.6: 미디어 재생 때문에 내장 마이크를 유지 중인지 (전환 사유 표시용). */
+    public static volatile boolean mediaHold = false;
+
     private RecorderStatus() {}
 
     // ------------------------------------------------------------------ v0.2.5 실시간 누적 헬퍼 (순수 자바)

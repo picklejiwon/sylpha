@@ -558,7 +558,7 @@
                 android:textSize="14sp" />
         </LinearLayout>
 
-        <!-- 마이크 입력 (v0.2.3, 기본: 블루투스 우선 자동) -->
+        <!-- 마이크 입력 (v0.2.3, 기본: 블루투스 우선 자동 · v0.2.6: 미디어 재생 중 내장 마이크) -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -579,7 +579,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="4dp"
-                android:text="블루투스 이어폰이 연결되어 있으면 그 마이크를 먼저 사용하고, 연결을 끊으면 내장 마이크로 자동으로 돌아갑니다. 블루투스 마이크를 쓰는 동안에는 통화용(HFP) 음질로 전환됩니다."
+                android:text="블루투스 이어폰이 연결되어 있으면 그 마이크를 먼저 사용하고, 연결을 끊으면 내장 마이크로 자동으로 돌아갑니다. 블루투스 마이크를 쓰는 동안에는 통화용(HFP) 음질로 전환됩니다. 아래 옵션을 켜두면 영상·음악 재생 중에는 내장 마이크로 녹음해 이어폰 음질·볼륨을 유지합니다."
                 android:textColor="@color/text_quiet"
                 android:textSize="12sp" />
 
@@ -591,6 +591,24 @@
                 android:text="블루투스 마이크 우선 (자동)"
                 android:textColor="@color/text_primary"
                 android:textSize="14sp" />
+
+            <!-- v0.2.6: 미디어 재생 중 내장 마이크 유지 -->
+            <Switch
+                android:id="@+id/sw_mic_media_builtin"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="미디어 재생 중 내장 마이크 (음질·볼륨 유지)"
+                android:textColor="@color/text_primary"
+                android:textSize="14sp" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:text="영상·음악이 재생되는 동안에는 블루투스 통화(HFP) 마이크를 잠시 풀고 내장 마이크로 녹음해 이어폰 음질과 볼륨을 그대로 유지합니다. 재생이 멈추면 약 2.5초 뒤 블루투스 마이크로 돌아갑니다."
+                android:textColor="@color/text_quiet"
+                android:textSize="12sp" />
 
             <TextView
                 android:id="@+id/mic_bt_status"

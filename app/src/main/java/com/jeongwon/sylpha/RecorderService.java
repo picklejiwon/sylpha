@@ -14,8 +14,10 @@ import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.media.AudioDeviceCallback;
 import android.media.AudioDeviceInfo;
+import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioManager;
+import android.media.AudioPlaybackConfiguration;
 import android.media.AudioRecord;
 import android.media.AudioRecordingConfiguration;
 import android.media.MediaRecorder;
@@ -44,6 +46,11 @@ import java.util.List;
  *   블루투스 입력 장치(TYPE_BLUETOOTH_SCO / TYPE_BLE_HEADSET)가 연결돼 있으면 우선 라우팅
  *   (Android 12+: setCommunicationDevice, 11 이하: startBluetoothSco) + AudioRecord.setPreferredDevice →
  *   연결 해제·실패·권한 거부 시 내장 마이크로 자동 폴백. 일시정지·중지 시 라우팅을 해제한다.
+ *
+ * v0.2.6 스마트 자동 전환(미디어 재생 중 내장 마이크 유지):
+ *   AudioPlaybackCallback(API 26+) + isMusicActive()로 외부 영상·음악 재생을 감지한다.
+ *   재생이 시작되면 블루투스 통신 장치를 즉시 풀고 내장 마이크로 녹음해 A2DP 음질·볼륨을 유지하고,
+ *   재생이 멈추면 디바운스(MicRoutePolicy.MEDIA_END_DEBOUNCE_MS = 2.5초) 뒤에 블루투스 마이크로 복귀한다.
  */
 public class RecorderService extends Service {
 
@@ -88,6 +95,18 @@ public class RecorderService extends Service {
     /** 구형(Android 11 이하) SCO 상태 브로드캐스트의 최신값 */
     private volatile int scoState = MicRoutePolicy.SCO_STATE_ERROR;
 
+    // ---- v0.2.6: 미디어 재생 중 내장 마이크 유지 (스마트 자동 전환)
+    private AudioManager.AudioPlaybackCallback playbackCallback;
+    /** 미디어 재생 hold/디바운스 상태 기계 (메인 스레드 갱신 · 동기화됨) */
+    private final MicRoutePolicy.MediaHold mediaHold =
+            new MicRoutePolicy.MediaHold(MicRoutePolicy.MEDIA_END_DEBOUNCE_MS);
+    /** 오디오 재생 콜백이 마지막으로 본 재생 구성 중 미디어 용도(USAGE_MEDIA·GAME·UNKNOWN)가 있는지 */
+    private volatile boolean callbackMediaUsage = false;
+    /** 오디오 재생 콜백을 한 번이라도 받았는지 (등록 직후 현재 목록이 한 번 온다) */
+    private volatile boolean callbackSeen = false;
+    /** 미디어 재생 때문에 지금 내장 마이크를 유지 중인지 (메인 스레드 갱신 · 오디오 스레드가 읽는다) */
+    private volatile boolean mediaHoldActive = false;
+
     // 오디오 스레드 전용
     private final short[] frameBuf = new short[FRAME_SAMPLES];
     private AudioSegmentEncoder encoder;
@@ -123,8 +142,10 @@ public class RecorderService extends Service {
                                 applyRetention();
                             }
                         });
-                    } else if (Prefs.KEY_MIC_BT_PRIORITY.equals(key)) {
+                    } else if (Prefs.KEY_MIC_BT_PRIORITY.equals(key)
+                            || Prefs.KEY_MIC_MEDIA_BUILTIN.equals(key)) {
                         // v0.2.3: 설정에서 블루투스 우선 스위치를 바꾸면 실행 중인 세션에 바로 반영
+                        // v0.2.6: '미디어 재생 중 내장 마이크' 스위치 변경도 바로 반영
                         mainHandler.post(new Runnable() {
                             @Override
                             public void run() {
@@ -242,8 +263,19 @@ public class RecorderService extends Service {
                     refreshTodayStatus();
                 }
             }
+            // v0.2.6: 미디어 재생 상태 폴링(백업) — 콜백이 놓쳤거나 콜백 없이 재생 중인 경우 대비
+            updateMediaState(isMediaActiveNow(), now);
             updateNotification(false);
             mainHandler.postDelayed(this, 1500);
+        }
+    };
+
+    /** v0.2.6: 미디어 재생 종료 디바운스 만료 시점에 다시 확인한다. */
+    private final Runnable mediaDebounce = new Runnable() {
+        @Override
+        public void run() {
+            if (!started || stopRequested) return;
+            updateMediaState(isMediaActiveNow(), System.currentTimeMillis());
         }
     };
 
@@ -267,6 +299,7 @@ public class RecorderService extends Service {
                 audioManager.registerAudioRecordingCallback(recordingCallback, mainHandler);
             } catch (Exception ignored) {}
             registerMicRouteListeners();
+            registerPlaybackListener();
         }
         vad = new VadProcessor(Prefs.buildVadConfig(this), vadListener);
     }
@@ -326,6 +359,8 @@ public class RecorderService extends Service {
             try { unregisterReceiver(scoStateReceiver); } catch (Exception ignored) {}
             scoStateReceiver = null;
         }
+        // v0.2.6: 미디어 재생 콜백·디바운스 타이머 정리
+        unregisterPlaybackListener();
         // v0.2.3: 서비스가 끝나면 블루투스 오디오 모드를 반드시 해제
         releaseBluetoothRouting();
         if (wakeLock != null && wakeLock.isHeld()) {
@@ -391,6 +426,11 @@ public class RecorderService extends Service {
         long now = System.currentTimeMillis();
         VadProcessor v = vad;
         if (v != null) v.resetAll(now);
+        // v0.2.6: 새 세션은 미디어 상태부터 다시 본다(이전 세션의 hold·디바운스 흔적 제거)
+        mediaHold.reset();
+        mediaHoldActive = false;
+        RecorderStatus.mediaHold = false;
+        RecorderStatus.micRoute = MicRoutePolicy.ROUTE_BUILTIN;
         // v0.2.5: VAD가 무음 구간을 열고 시작한다 — 실시간 무음 누적 시작
         RecorderStatus.openSilenceStartMs = now;
         StorageManager.appendStatus(this, Formats.dayKey(now), now, "started", "v" + BuildConfig.VERSION_NAME);
@@ -399,6 +439,8 @@ public class RecorderService extends Service {
         updateNotification(true);
         mainHandler.removeCallbacks(ticker);
         mainHandler.postDelayed(ticker, 1500);
+        // v0.2.6: 시작 시점의 미디어 재생 상태를 먼저 반영(재생 중이면 처음부터 내장 마이크)
+        updateMediaState(isMediaActiveNow(), System.currentTimeMillis());
         Thread t = new Thread(new Runnable() {
             @Override
             public void run() {
@@ -465,6 +507,8 @@ public class RecorderService extends Service {
         RecorderStatus.voiced = false;
         mainHandler.removeCallbacks(ticker);
         lastNotifKey = "";
+        // v0.2.6: 중지 시 미디어 재생 콜백·디바운스 타이머 정리
+        unregisterPlaybackListener();
         // v0.2.3: 중지 시 블루투스 라우팅 해제 — 이어폰이 통화(HFP) 모드로 묶이지 않게
         releaseBluetoothRouting();
         if (notificationManager != null) {
@@ -526,6 +570,10 @@ public class RecorderService extends Service {
             currentMicRoute = desiredRoute;
             currentBtDeviceId = btDevice != null ? btDevice.getId() : -1;
             routeRecheckRequested = false;
+            // v0.2.6: 메인 화면 상태 표시용 라우트·전환 사유 갱신
+            RecorderStatus.micRoute = desiredRoute;
+            RecorderStatus.mediaHold = MicRoutePolicy.mediaHoldsBuiltin(
+                    Prefs.isBtMicPriorityEnabled(this), Prefs.isMediaBuiltinEnabled(this), mediaHoldActive);
             if (prevRoute != desiredRoute) {
                 long routeNow = System.currentTimeMillis();
                 StorageManager.appendStatus(this, Formats.dayKey(routeNow), routeNow,
@@ -778,6 +826,7 @@ public class RecorderService extends Service {
     /** 장치·설정·권한을 다시 보고, 라우트가 달라졌으면 오디오 루프가 세션을 다시 열게 한다. */
     private void evaluateMicRoute() {
         if (!started || stopRequested || userPaused || callPaused) return;
+        RecorderStatus.mediaHold = isMediaHoldEffective();
         int desired = computeDesiredRoute();
         boolean sameDevice = true;
         if (desired == MicRoutePolicy.ROUTE_BLUETOOTH) {
@@ -816,12 +865,115 @@ public class RecorderService extends Service {
         }
     }
 
-    /** 지금 써야 할 마이크 라우트 — 자동 우선 ON · 블루투스 입력 연결 · (Android 12+는) 권한 허용. */
+    /** 지금 써야 할 마이크 라우트 — 자동 우선 ON · 블루투스 입력 연결 · (Android 12+는) 권한 허용 · 미디어 재생 중이 아님. */
     private int computeDesiredRoute() {
         boolean auto = Prefs.isBtMicPriorityEnabled(this);
+        boolean mediaOpt = Prefs.isMediaBuiltinEnabled(this);
         boolean perm = hasBluetoothConnectPermission();
         AudioDeviceInfo dev = perm ? findBluetoothInput() : null;
-        return MicRoutePolicy.chooseRoute(auto, dev != null, perm);
+        return MicRoutePolicy.chooseRouteWithMedia(auto, mediaOpt, dev != null, perm, mediaHoldActive);
+    }
+
+    // ------------------------------------------------------------------ v0.2.6 스마트 자동 전환 (미디어 재생 중 내장 마이크)
+
+    /** 지금 미디어 재생 때문에 내장 마이크를 유지하는 것이 실제로 유효한지(자동 우선 ON · 옵션 ON · 재생 중). */
+    private boolean isMediaHoldEffective() {
+        return MicRoutePolicy.mediaHoldsBuiltin(Prefs.isBtMicPriorityEnabled(this),
+                Prefs.isMediaBuiltinEnabled(this), mediaHoldActive);
+    }
+
+    /** 외부 앱의 미디어 재생이 지금 활성인지 — isMusicActive + 재생 콜백의 용도(미디어) 정보를 합산. */
+    private boolean isMediaActiveNow() {
+        if (!isMusicActiveRaw()) return false;
+        // 콜백을 받은 적이 있으면 미디어 용도 구성이 있을 때만 미디어 재생으로 본다(내비 안내·벨소리 등 제외)
+        return !callbackSeen || callbackMediaUsage;
+    }
+
+    /** AudioManager.isMusicActive() 안전 호출. */
+    private boolean isMusicActiveRaw() {
+        if (audioManager == null) return false;
+        try {
+            return audioManager.isMusicActive();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * v0.2.6: 외부 앱 오디오 재생 상태 콜백 등록(API 26+).
+     * 재생 구성이 바뀔 때마다 호출되며, 미디어 용도(USAGE_MEDIA·GAME·UNKNOWN)가 있고
+     * 실제로 소리가 재생 중(isMusicActive)일 때만 미디어 재생으로 본다.
+     * (AudioPlaybackConfiguration 은 공개 API에 활성 여부 메서드가 없어 isMusicActive 로 판별한다.)
+     */
+    private void registerPlaybackListener() {
+        if (audioManager == null || playbackCallback != null) return;
+        playbackCallback = new AudioManager.AudioPlaybackCallback() {
+            @Override
+            public void onPlaybackConfigChanged(List<AudioPlaybackConfiguration> configs) {
+                try {
+                    boolean anyMediaUsage = false;
+                    if (configs != null) {
+                        for (int i = 0; i < configs.size(); i++) {
+                            AudioPlaybackConfiguration c = configs.get(i);
+                            if (c == null) continue;
+                            AudioAttributes attrs = c.getAudioAttributes();
+                            int usage = attrs != null ? attrs.getUsage() : MicRoutePolicy.USAGE_UNKNOWN;
+                            if (MicRoutePolicy.isMediaUsage(usage)) {
+                                anyMediaUsage = true;
+                                break;
+                            }
+                        }
+                    }
+                    callbackMediaUsage = anyMediaUsage;
+                    callbackSeen = true;
+                    updateMediaState(isMediaActiveNow(), System.currentTimeMillis());
+                    if (anyMediaUsage && !isMusicActiveRaw()) {
+                        // 재생 시작 직후 아직 오디오가 출력되기 전일 수 있어 잠시 뒤 한 번 더 확인한다
+                        mainHandler.removeCallbacks(mediaDebounce);
+                        mainHandler.postDelayed(mediaDebounce, 400L);
+                    }
+                } catch (Exception ignored) {}
+            }
+        };
+        try {
+            audioManager.registerAudioPlaybackCallback(playbackCallback, mainHandler);
+        } catch (Exception e) {
+            playbackCallback = null;
+        }
+    }
+
+    /** v0.2.6: 재생 콜백·디바운스 타이머를 정리하고 미디어 유지 상태를 초기화한다(여러 번 불러도 안전). */
+    private void unregisterPlaybackListener() {
+        mainHandler.removeCallbacks(mediaDebounce);
+        if (playbackCallback != null && audioManager != null) {
+            try { audioManager.unregisterAudioPlaybackCallback(playbackCallback); } catch (Exception ignored) {}
+        }
+        playbackCallback = null;
+        callbackMediaUsage = false;
+        callbackSeen = false;
+        mediaHold.reset();
+        mediaHoldActive = false;
+        RecorderStatus.mediaHold = false;
+    }
+
+    /**
+     * v0.2.6: 미디어 재생 상태를 정책(MediaHold)에 반영하고, hold 상태가 바뀌면 라우트를 다시 계산한다.
+     * 재생이 멈추면 디바운스(MEDIA_END_DEBOUNCE_MS)가 끝나는 시점에 다시 확인하도록 예약한다.
+     * 메인 스레드에서만 호출한다.
+     */
+    private void updateMediaState(boolean playingNow, long nowMs) {
+        boolean wasHold = mediaHoldActive;
+        boolean hold = mediaHold.onPlayback(playingNow, nowMs);
+        mediaHoldActive = hold;
+        RecorderStatus.mediaHold = isMediaHoldEffective();
+        mainHandler.removeCallbacks(mediaDebounce);
+        if (hold && mediaHold.resumeAtMs() > 0L) {
+            long delay = Math.max(1L, mediaHold.resumeAtMs() - nowMs);
+            mainHandler.postDelayed(mediaDebounce, delay);
+        }
+        if (wasHold != hold && started && !stopRequested && !userPaused && !callPaused) {
+            evaluateMicRoute();
+        }
     }
 
     /** Android 12+에서 블루투스 기기 조회에 필요한 런타임 권한. 그 이하는 런타임 권한 없음 → true. */
@@ -960,6 +1112,7 @@ public class RecorderService extends Service {
         stopBluetoothScoQuietly();
         currentMicRoute = MicRoutePolicy.ROUTE_BUILTIN;
         currentBtDeviceId = -1;
+        RecorderStatus.micRoute = MicRoutePolicy.ROUTE_BUILTIN;
     }
 
     private static boolean isAllZero(short[] buf, int len) {

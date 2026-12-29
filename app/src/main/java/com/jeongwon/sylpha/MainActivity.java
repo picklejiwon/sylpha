@@ -37,6 +37,7 @@ public class MainActivity extends Activity {
 
     private TextView statusBadge;
     private TextView heroMeta;
+    private TextView micStatus;
     private ProgressBar levelBar;
     private TextView levelText;
     private TextView thresholdText;
@@ -87,6 +88,7 @@ public class MainActivity extends Activity {
 
         statusBadge = findViewById(R.id.status_badge);
         heroMeta = findViewById(R.id.hero_meta);
+        micStatus = findViewById(R.id.mic_status);
         levelBar = findViewById(R.id.level_bar);
         levelText = findViewById(R.id.level_text);
         thresholdText = findViewById(R.id.threshold_text);
@@ -446,6 +448,11 @@ public class MainActivity extends Activity {
             codecLabel = Prefs.codecLabel("opus", Prefs.getBitrateBps(this));
         }
         heroMeta.setText("16 kHz · " + codecLabel);
+
+        // v0.2.6: 현재 마이크 입력과 전환 사유 — "블루투스 마이크" / "내장 마이크 (미디어 재생 중)" / "내장 마이크"
+        if (micStatus != null) {
+            micStatus.setText("마이크 · " + MicRoutePolicy.statusLabel(RecorderStatus.micRoute, RecorderStatus.mediaHold));
+        }
 
         // v0.2.4: 저장 오류가 있으면 상단 상태 카드 아래에 작은 경고 문구로 보여 준다(조용히 삼키지 않는다).
         String err = RecorderStatus.lastError;

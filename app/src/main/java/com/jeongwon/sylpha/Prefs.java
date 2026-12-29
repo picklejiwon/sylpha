@@ -35,6 +35,9 @@ public final class Prefs {
     // ---- 마이크 입력 (v0.2.3)
     /** 블루투스 이어폰 마이크 우선(자동) 스위치 — 기본 ON. 끄면 내장 마이크 고정. */
     public static final String KEY_MIC_BT_PRIORITY = "mic_bt_priority";
+    // ---- 마이크 입력 (v0.2.6)
+    /** 미디어 재생 중 내장 마이크 유지(음질·볼륨 유지) 스위치 — 기본 ON. */
+    public static final String KEY_MIC_MEDIA_BUILTIN = "mic_media_builtin";
 
     // ---- 저장 폴더(SAF)
     public static final String KEY_STORAGE_TREE_URI = "storage_tree_uri";
@@ -213,6 +216,15 @@ public final class Prefs {
 
     public static void setBtMicPriorityEnabled(Context c, boolean v) {
         sp(c).edit().putBoolean(KEY_MIC_BT_PRIORITY, v).apply();
+    }
+
+    /** v0.2.6: 미디어 재생 중 내장 마이크 유지(음질·볼륨 유지) — 기본 ON. */
+    public static boolean isMediaBuiltinEnabled(Context c) {
+        return sp(c).getBoolean(KEY_MIC_MEDIA_BUILTIN, true);
+    }
+
+    public static void setMediaBuiltinEnabled(Context c, boolean v) {
+        sp(c).edit().putBoolean(KEY_MIC_MEDIA_BUILTIN, v).apply();
     }
 
     // ------------------------------------------------------------------ 저장 폴더(SAF)
@@ -423,6 +435,7 @@ public final class Prefs {
                     break;
                 case KEY_BOOT_RESUME_NOTIFICATION:
                 case KEY_MIC_BT_PRIORITY:
+                case KEY_MIC_MEDIA_BUILTIN:
                 case KEY_BACKUP_WEBDAV_ENABLED:
                     if (v instanceof Boolean) {
                         sp(c).edit().putBoolean(k, (Boolean) v).apply();

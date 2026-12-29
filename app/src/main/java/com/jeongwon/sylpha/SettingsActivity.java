@@ -58,6 +58,7 @@ public class SettingsActivity extends Activity {
     private RadioGroup rgSegMax;
     private Switch swBootResume;
     private Switch swMicAutoBt;
+    private Switch swMicMediaBuiltin;
     private TextView micBtStatus;
     private TextView btnBtPermission;
 
@@ -410,6 +411,7 @@ public class SettingsActivity extends Activity {
 
     private void setupMicInput() {
         swMicAutoBt = findViewById(R.id.sw_mic_auto_bt);
+        swMicMediaBuiltin = findViewById(R.id.sw_mic_media_builtin);
         micBtStatus = findViewById(R.id.mic_bt_status);
         btnBtPermission = findViewById(R.id.btn_bt_permission);
         swMicAutoBt.setChecked(Prefs.isBtMicPriorityEnabled(this));
@@ -417,6 +419,14 @@ public class SettingsActivity extends Activity {
             Prefs.setBtMicPriorityEnabled(SettingsActivity.this, isChecked);
             refreshMicInputStatus();
         });
+        // v0.2.6: 미디어 재생 중 내장 마이크 유지(음질·볼륨 유지) — 기본 ON
+        if (swMicMediaBuiltin != null) {
+            swMicMediaBuiltin.setChecked(Prefs.isMediaBuiltinEnabled(this));
+            swMicMediaBuiltin.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                Prefs.setMediaBuiltinEnabled(SettingsActivity.this, isChecked);
+                refreshMicInputStatus();
+            });
+        }
         btnBtPermission.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -429,19 +439,21 @@ public class SettingsActivity extends Activity {
 
     private void refreshMicInputStatus() {
         if (micBtStatus == null || btnBtPermission == null) return;
+        boolean mediaOpt = Prefs.isMediaBuiltinEnabled(this);
+        String mediaNote = mediaOpt ? " 미디어 재생 중에는 내장 마이크로 자동 전환합니다." : "";
         if (!Prefs.isBtMicPriorityEnabled(this)) {
             micBtStatus.setText("내장 마이크만 사용합니다.");
             btnBtPermission.setVisibility(View.GONE);
             return;
         }
         if (Build.VERSION.SDK_INT < 31) {
-            micBtStatus.setText("블루투스 이어폰이 연결되면 통화(SCO) 마이크로 자동 전환합니다.");
+            micBtStatus.setText("블루투스 이어폰이 연결되면 통화(SCO) 마이크로 자동 전환합니다." + mediaNote);
             btnBtPermission.setVisibility(View.GONE);
             return;
         }
         boolean granted = checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED;
         if (granted) {
-            micBtStatus.setText("근처 기기 권한 허용됨 — 블루투스 이어폰이 연결되면 그 마이크를 먼저 사용합니다.");
+            micBtStatus.setText("근처 기기 권한 허용됨 — 블루투스 이어폰이 연결되면 그 마이크를 먼저 사용합니다." + mediaNote);
             btnBtPermission.setVisibility(View.GONE);
         } else {
             micBtStatus.setText("Android 12+에서는 '근처 기기' 권한이 있어야 블루투스 마이크를 쓸 수 있습니다. 권한이 없으면 내장 마이크로 녹음합니다.");
