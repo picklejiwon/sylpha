@@ -331,6 +331,7 @@ public class RecorderService extends Service {
         started = false;
         RecorderStatus.running = false;
         RecorderStatus.state = RecorderStatus.STATE_STOPPED;
+        RecorderStatus.openSegmentStartMs = 0;
         SylphaWidgetProvider.refreshWidget(this);
         super.onDestroy();
     }
@@ -358,6 +359,7 @@ public class RecorderService extends Service {
         RecorderStatus.running = true;
         RecorderStatus.state = RecorderStatus.STATE_LISTENING;
         RecorderStatus.lastError = "";
+        RecorderStatus.openSegmentStartMs = 0;
         try {
             // 마이크 포그라운드 서비스 타입은 Android 11(API 30)부터 — Android 10에서는 기본 타입으로 시작
             if (Build.VERSION.SDK_INT >= 30) {
@@ -447,6 +449,7 @@ public class RecorderService extends Service {
         started = false;
         RecorderStatus.running = false;
         RecorderStatus.state = RecorderStatus.STATE_STOPPED;
+        RecorderStatus.openSegmentStartMs = 0;
         RecorderStatus.db = -100.0;
         RecorderStatus.voiced = false;
         mainHandler.removeCallbacks(ticker);
@@ -968,6 +971,7 @@ public class RecorderService extends Service {
             encoder = enc;
             segStartMs = startMs;
             segDay = day;
+            RecorderStatus.openSegmentStartMs = startMs;
             lastOpenAac = AudioSegmentEncoder.CODEC_AAC.equals(enc.getCodecKey());
             RecorderStatus.codecLabel = enc.getLabel();
             RecorderStatus.state = RecorderStatus.STATE_RECORDING;
@@ -980,6 +984,7 @@ public class RecorderService extends Service {
             return true;
         } catch (IOException e) {
             encoder = null;
+            RecorderStatus.openSegmentStartMs = 0;
             long now = System.currentTimeMillis();
             StorageManager.appendStatus(this, day, now, "encoder_error", shortMsg(e.getMessage()));
             refreshTodayStatus();
@@ -1015,7 +1020,10 @@ public class RecorderService extends Service {
             Prefs.setOpusUnavailable(this, true);
         }
         try { enc.abort(); } catch (Exception ignored) {}
-        if (encoder == enc) encoder = null;
+        if (encoder == enc) {
+            encoder = null;
+            RecorderStatus.openSegmentStartMs = 0;
+        }
         long now = System.currentTimeMillis();
         String day = segDay != null ? segDay : Formats.dayKey(now);
         StorageManager.appendStatus(this, day, now, "encoder_error", shortMsg(e.getMessage()));
@@ -1050,6 +1058,7 @@ public class RecorderService extends Service {
         }
         segStartMs = -1;
         segDay = null;
+        RecorderStatus.openSegmentStartMs = 0;
         refreshTodayStatus();
     }
 
@@ -1077,6 +1086,13 @@ public class RecorderService extends Service {
                 RecorderStatus.codecLabel = label;
             }
         }
+        // v0.2.4: 말소리 구간이 저장돼 오늘 시간·용량이 바뀌면 홈 위젯에도 즉시 반영한다.
+        mainHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                SylphaWidgetProvider.refreshWidget(RecorderService.this);
+            }
+        });
     }
 
     private void applyRetention() {

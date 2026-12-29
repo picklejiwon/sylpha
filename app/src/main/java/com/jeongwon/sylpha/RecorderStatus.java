@@ -32,5 +32,8 @@ public final class RecorderStatus {
     public static volatile String lastCodecLabel = "";
     public static volatile String lastError = "";
 
+    /** v0.2.4: 지금 열려 있는(아직 닫히지 않아 저장 전인) 말소리 구간의 시작 시각(epoch ms). 없으면 0. */
+    public static volatile long openSegmentStartMs = 0;
+
     private RecorderStatus() {}
 }

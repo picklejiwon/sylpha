@@ -3,11 +3,19 @@
 **로컬 24시간 VAD(말소리 구간 검출) + Opus 압축 녹음 앱** — 온라인·백업·업데이트 기능은 **전부 기본 OFF**
 
 - Android 10–17 (minSdk 29 · targetSdk 34 · compileSdk 34) · Java 17 · Gradle 8.7 · AGP 8.5.2
-- 패키지: `com.jeongwon.sylpha` · 버전: **`0.2.3`** (versionCode 6)
+- 패키지: `com.jeongwon.sylpha` · 버전: **`0.2.4`** (versionCode 7)
 - **온라인 기능은 모두 기본 OFF** — 대상 스위치를 켤 때만 통신합니다. 꺼져 있으면 어떤 네트워크 요청도 보내지 않습니다.
 - 녹음·인덱스·메모는 원래처럼 기기 로컬에만 저장됩니다. (클라우드/외부 AI/STT 없음)
 - NDK 없음 · 무거운 ML 모델 없음 · 순수 Java + Android 표준 API(`AudioRecord` · `MediaCodec` · `MediaMuxer` · `JobScheduler`)만 사용.
 - APK 크기: 약 5.0 MB
+
+> **v0.2.4 변경점 — SAF 저장 버그 수정**
+> - **말소리 저장이 0초·0B로 사라지던 버그 수정**: SAF 폴더에서 `publishAudio()`가 `DocumentFile.length()`(직후 0/캐시 값을 돌려줄 수 있음)로 크기를 검증하다 **방금 복사한 오디오 파일을 삭제**하던 문제 — 이제 `copy()`가 돌려준 **실제 복사 바이트 수**와 원본 크기를 비교하고, 공급자 보고 크기는 0이면 보조 확인에 쓰지 않습니다(0보다 클 때만 확인).
+> - **`.jsonl`/`.json` 파일명 변형 수정**: `text/plain` MIME으로 `createFile`하면 공급자가 `index.jsonl.txt`처럼 `.txt`를 붙여 `findFile("index.jsonl")`이 계속 `null`이 되던 문제 — MIME을 `application/octet-stream`으로 만들고, 생성 직후 이름을 확인해 다르면 원래 이름으로 되돌리며, 이미 붙은 변형(`name.txt`·`name.*`)도 `findNamed()`로 찾아 이어 씁니다.
+> - **SAF 쓰기 안전망**: `openOutputStream("wt")` 실패 시 `"w"` 폴백, 크기가 기대와 다르면(옛 내용 잔존·0바이트) 삭제 후 재생성, 오디오도 `"wt"`→`"w"` 폴백.
+> - **오류 가시화**: `appendSpeech`·`appendSilence`·`appendStatus`·`writeStats`·`publishAudio`·`safReadText`의 예외를 더 이상 조용히 삼키지 않고 `Log.e("Sylpha", …)`와 `RecorderStatus.lastError`에 기록, 메인 화면 상단에 작은 **⚠ 경고 문구**로 표시합니다.
+> - **진행 중 구간 표시**: 아직 닫히지 않아 저장 전인 말소리 구간의 경과 시간을 오늘 요약 카드에 `지금 말소리 구간 저장 중 · N초`로 표시하고, 구간이 저장되면 오늘 시간·용량과 홈 위젯을 즉시 갱신합니다.
+> - v0.2.3의 블루투스 마이크 자동 전환·시안 A UI·2×1 위젯·온라인 기능 기본 OFF는 그대로입니다. 서명은 같은 디버그 키(`SHA-256 f0258587…`).
 
 > **v0.2.3 변경점 — 블루투스 마이크 자동 전환**
 > - **블루투스 이어폰이 연결되어 있으면 그 마이크를 먼저 사용**하고, 연결이 없거나 끊기면 **내장 마이크로 자동 폴백**합니다. 권한이 없거나 전환에 실패해도 예외 없이 내장 마이크로 녹음합니다.
@@ -279,7 +287,7 @@
 
 ## 갤럭시 Z Fold7 (Android 14–17) 설치 후 체크리스트
 
-1. **설치**: `sylpha-debug-v0.2.3.apk`를 폰으로 옮겨 설치합니다(출처를 알 수 없는 앱 설치 허용 필요). v0.2.0·v0.2.1·v0.2.2·v1.0.1이 설치되어 있으면 같은 패키지·서명이라 **덮어쓰기 설치**되며 녹음·설정이 유지됩니다.
+1. **설치**: `sylpha-debug-v0.2.4.apk`를 폰으로 옮겨 설치합니다(출처를 알 수 없는 앱 설치 허용 필요). v0.2.0·v0.2.1·v0.2.2·v0.2.3·v1.0.1이 설치되어 있으면 같은 패키지·서명이라 **덮어쓰기 설치**되며 녹음·설정이 유지됩니다.
 2. **첫 실행 → “녹음 시작”**: 마이크 권한 허용, 알림 권한 허용(Android 13+), ‘근처 기기’(블루투스) 권한 허용(Android 12+ · 거부해도 내장 마이크로 녹음).
 3. **배터리 최적화 제외** → 설정 → “배터리 최적화 제외 요청”.
 4. **삼성 백그라운드 사용 제한 해제**: 설정 → 배터리 → 백그라운드 사용 제한 → Sylpha → “사용 안 함”.
@@ -293,6 +301,7 @@
 7. **v0.2.1 재부팅 알림 확인**: 녹음을 켠 상태에서 폰을 재부팅 → 잠금 해제 후 상단 알림에 “Sylpha — 녹음 다시 켜기”가 뜨는지 확인 → 알림 탭 → 앱이 열리며 바로 “녹음 중지” 상태(녹음 재개)가 되는지 확인. 이어서 앱에서 직접 “녹음 중지” → 재부팅 → 알림이 **뜨지 않는지** 확인. 설정의 “재부팅 후 녹음 재개” 스위치로도 켜고 끌 수 있습니다.
 8. **v0.2.2 시안 A 확인**: ① 녹음 중 상단 알림이 바람결 아이콘 + `Sylpha · 활성` / `백그라운드 실행 중 · 오늘 …` 으로 보이는지(마이크 모양 없음), ② 메인 상단 오른쪽 원형 아이콘 버튼 2개(업데이트 확인·설정), ③ 홈 화면 빈 곳 길게 누르기 → 위젯 → Sylpha → 2×1 위젯 추가 → `활성`/`대기`·`오늘 …`·원형 전원 버튼 확인 → 전원 버튼으로 시작·중지가 되는지, ④ 위젯 본문 탭으로 앱이 열리는지, ⑤ 새 버전이 있을 때 업데이트 아이콘에 빨간 점이 뜨고 탭하면 확인·설치 안내 창이 뜨는지.
 9. **v0.2.3 블루투스 마이크 확인**: ① 설정 → 마이크 입력에 “블루투스 마이크 우선 (자동)” 스위치(기본 ON)와 ‘근처 기기 권한 허용’ 안내가 보이는지 → 권한 허용, ② 녹음 중 블루투스 이어폰 연결 → 잠시 뒤 이어폰 마이크로 전환(오디오 레벨 미터 반응·`index.jsonl`의 `"event":"mic_route","note":"bluetooth"`), ③ 이어폰 해제 → 자동으로 내장 마이크 복귀(`"note":"builtin"`), ④ 일시정지·중지 후 이어폰이 통화(HFP) 모드로 남지 않는지(음악 재생이 A2DP로 정상인지), ⑤ 설정 스위치를 끄면 이어폰이 연결돼 있어도 내장 마이크를 쓰는지.
+10. **v0.2.4 SAF 저장 확인**: ① 기존 v0.2.3 위에 덮어쓰기 설치(기존 파일 유지), ② 녹음 시작 → 5초 정도 말하고 중지 → 메인 `오늘 요약`의 **말소리 저장 시간·용량**이 0이 아니고 `최근 기록`에 오늘 날짜가 뜨는지, ③ 선택 폴더 `내부 저장소/Recordings/Sylpha/YYYY-MM-DD/`에 `.ogg`(또는 `.m4a`)·`index.jsonl`·`daily_stats.json`이 **정확한 이름**으로 생겼는지(`.txt` 접미사 없음), ④ `index.jsonl`에 `"type":"speech"` 항목이 있는지, ⑤ 말하는 중에 `지금 말소리 구간 저장 중 · N초`가 보이는지, ⑥ 문제가 있으면 상단에 `⚠ …` 경고 문구가 뜨는지.
 
 ### 설정 항목 요약
 
@@ -324,7 +333,7 @@ sylpha/
 ├── gradle.properties                  ← android.useAndroidX=true 등
 ├── README.md
 └── app/
-    ├── build.gradle                   ← compileSdk 34 · minSdk 29 · targetSdk 34 · Java 17 · v0.2.3(6)
+    ├── build.gradle                   ← compileSdk 34 · minSdk 29 · targetSdk 34 · Java 17 · v0.2.4(7)
     ├── proguard-rules.pro
     └── src/
         ├── main/
@@ -336,7 +345,7 @@ sylpha/
         │   │   ├── RecorderStatus.java    서비스↔화면 상태 홀더(volatile)
         │   │   ├── VadProcessor.java      ★ 순수 자바 적응형 VAD 상태 기계 (Android 의존 없음)
         │   │   ├── AudioSegmentEncoder.java ★ MediaCodec(Opus→AAC 대체) + MediaMuxer(Ogg→MP4)
-        │   │   ├── StorageManager.java    경로·index·stats·notes·목록·삭제·ZIP · 내부/SAF 이중 저장
+        │   │   ├── StorageManager.java    경로·index·stats·notes·목록·삭제·ZIP · 내부/SAF 이중 저장 (v0.2.4 SAF 저장 검증·파일명 변형 대응·오류 기록)
         │   │   ├── NotificationHelper.java 상시 알림 채널·내용·버튼 — 조용한 문구(StatusText) + 바람결 아이콘 + 재부팅 “녹음 다시 켜기” 알림(v0.2.1)
         │   │   ├── StatusText.java        ★ 위젯·알림 문구 포맷 — 활성/대기·오늘 X시간 X분 (순수 자바 — v0.2.2)
         │   │   ├── SylphaWidgetProvider.java ★ 홈 화면 2×1 위젯 — 상태·오늘 시간·전원 토글·탭 시 앱 열기 (v0.2.2)
@@ -372,7 +381,8 @@ sylpha/
             ├── SettingsJsonTest.java   ← 설정 JSON 비밀값 제외 5개
             ├── BootResumePolicyTest.java ← 재부팅 알림 규칙 5개
             ├── StatusTextTest.java     ← 위젯·알림 문구 포맷 7개
-            └── MicRoutePolicyTest.java ← 블루투스 마이크 라우팅 7개   (합계 49개)
+            ├── MicRoutePolicyTest.java ← 블루투스 마이크 라우팅 7개
+            └── StorageManagerPolicyTest.java ← SAF 저장 검증·파일명 변형 5개   (합계 54개)
 ```
 
 의존성: `androidx.core:core:1.13.1`(FileProvider) · `androidx.documentfile:documentfile:1.0.1`(SAF) · 테스트용 `junit:junit:4.13.2` · `org.json:json:20240303`(테스트 전용).
@@ -383,7 +393,7 @@ sylpha/
 
 ```bash
 export JAVA_HOME=<JDK 17>  ANDROID_HOME=<Android SDK (platform 34 · build-tools 34.0.0)>
-gradle testDebugUnitTest      # 단위 테스트 49개 (VAD·SemVer·BackupPolicy·UploadState·SettingsJson·BootResumePolicy·StatusText·MicRoutePolicy)
+gradle testDebugUnitTest      # 단위 테스트 54개 (VAD·SemVer·BackupPolicy·UploadState·SettingsJson·BootResumePolicy·StatusText·MicRoutePolicy·StorageManagerPolicy)
 gradle lintDebug              # Lint — 오류 0
 gradle assembleDebug          # → app/build/outputs/apk/debug/app-debug.apk
 ```
@@ -394,7 +404,7 @@ GitHub Actions(`.github/workflows/build.yml`)는 `main` push 시 `assembleDebug`
 
 ## 알려진 한계와 주의
 
-- **실기기(Z Fold7) 테스트 미완료** — v0.2.3의 블루투스 마이크 자동 전환과 v0.2.2의 위젯·조용한 알림·상단 바 아이콘 버튼·업데이트 점은 코드·단위 테스트·린트·빌드까지만 검증했습니다. 첫 실기기 확인 항목은 위 체크리스트 9번(v0.2.3), 8번(v0.2.2), 7번(재부팅 알림), 6번(v0.2.0 기능)입니다.
+- **실기기(Z Fold7) 테스트 미완료** — v0.2.4의 SAF 저장 버그 수정(복사 바이트 검증·MIME·이름 변형 대응)과 v0.2.3의 블루투스 마이크 자동 전환, v0.2.2의 위젯·조용한 알림은 코드·단위 테스트·린트·빌드까지만 검증했습니다. 첫 실기기 확인 항목은 위 체크리스트 10번(v0.2.4), 9번(v0.2.3), 8번(v0.2.2), 7번(재부팅 알림), 6번(v0.2.0 기능)입니다.
 - **블루투스 마이크 음질(중요)** — 블루투스 이어폰 마이크를 쓰는 동안에는 OS가 이어폰을 통화(HFP/SCO) 경로로 묶으므로 **모노·통화 음질**로 전환됩니다(16 kHz 녹음에는 충분하지만 음악용 A2DP 음질은 아닙니다). 이어폰을 끊거나 설정에서 ‘블루투스 마이크 우선’을 끄면 내장 마이크로 녹음합니다.
 - **블루투스 라우팅 기기 편차** — Android 12+는 `setCommunicationDevice()` + `AudioRecord.setPreferredDevice()`를 쓰지만 제조사·이어폰에 따라 SCO 연결에 1~2초가 걸리거나, 연결 직후 구간 앞부분이 내장 마이크로 잡힐 수 있습니다. 전환이 실패하거나 권한이 없으면 예외 없이 내장 마이크로 녹음합니다.
 - **OS 마이크 표시** — Android 12+는 마이크를 쓰는 동안 상태 표시줄 오른쪽에 초록 점을 시스템이 직접 표시하며, 앱에서 숨길 수 없습니다. 왼쪽 아이콘·문구만 은은하게 바꾼 것입니다.

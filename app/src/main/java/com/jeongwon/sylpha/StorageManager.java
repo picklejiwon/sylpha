@@ -5,6 +5,8 @@ import android.content.UriPermission;
 import android.media.MediaPlayer;
 import android.net.Uri;
 import android.provider.DocumentsContract;
+import android.provider.OpenableColumns;
+import android.util.Log;
 
 import androidx.core.content.FileProvider;
 import androidx.documentfile.provider.DocumentFile;
@@ -55,6 +57,7 @@ public final class StorageManager {
 
     private static final Object LOCK = new Object();
     private static final String DAY_REGEX = "\\d{4}-\\d{2}-\\d{2}";
+    private static final String TAG = "Sylpha";
 
     // SAF 날짜 폴더 DocumentFile 캐시 (선택 폴더가 바뀌면 비운다)
     private static String cachedTreeKey = "";
@@ -202,27 +205,139 @@ public final class StorageManager {
     private static DocumentFile safFile(Context ctx, String day, String name, boolean create) {
         DocumentFile d = safDay(ctx, day, create);
         if (d == null) return null;
-        DocumentFile f = d.findFile(name);
+        DocumentFile f = findNamed(d, name);
         if (f != null && f.isFile()) return f;
         if (!create) return null;
         try {
-            return d.createFile(mimeFor(name), name);
+            // .jsonl/.json 은 application/octet-stream으로 만들어야 공급자가 ".txt"를 붙이지 않는다(mimeFor 참고).
+            DocumentFile created = d.createFile(mimeFor(name), name);
+            if (created == null) return null;
+            String actual = created.getName();
+            if (actual != null && !actual.equals(name)) {
+                // v0.2.4: 공급자가 이름을 바꿔 만들었으면(예: index.jsonl.txt) 원래 이름으로 되돌리거나 변형 이름으로 찾아 쓴다.
+                Log.w(TAG, "SAF 파일 이름 보정: 요청=" + name + " 실제=" + actual);
+                try {
+                    Uri renamed = DocumentsContract.renameDocument(ctx.getContentResolver(), created.getUri(), name);
+                    if (renamed != null) {
+                        DocumentFile rd = DocumentFile.fromSingleUri(ctx, renamed);
+                        if (rd != null && rd.isFile() && name.equals(rd.getName())) return rd;
+                    }
+                } catch (Exception e) {
+                    Log.w(TAG, "SAF 이름 되돌리기 실패: " + name + " / " + e);
+                }
+                DocumentFile back = findNamed(d, name);
+                if (back != null) return back;
+            }
+            return created;
         } catch (Exception e) {
+            reportError("저장 폴더에 파일 생성 실패(" + name + ")", e);
             return null;
         }
     }
 
+    /**
+     * 디렉터리에서 요청한 이름의 파일을 찾는다.
+     * 정확 일치를 먼저 보고, 없으면 SAF 공급자가 이름을 바꿔 만든 변형(index.jsonl.txt 등)까지 찾는다.
+     */
+    private static DocumentFile findNamed(DocumentFile dir, String name) {
+        if (dir == null || name == null) return null;
+        try {
+            DocumentFile exact = dir.findFile(name);
+            if (exact != null && exact.isFile()) return exact;
+        } catch (Exception ignored) {}
+        try {
+            DocumentFile[] kids = dir.listFiles();
+            if (kids == null) return null;
+            for (int i = 0; i < kids.length; i++) {
+                DocumentFile k = kids[i];
+                if (k == null || !k.isFile()) continue;
+                if (isSafNameVariant(name, k.getName())) return k;
+            }
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    /** SAF 공급자가 붙인 이름 변형(요청한 이름 + ".txt" 또는 요청한 이름 + ".*")인지. 정확 일치도 포함한다. */
+    public static boolean isSafNameVariant(String requested, String actual) {
+        if (requested == null || actual == null) return false;
+        if (actual.equals(requested)) return true;
+        return actual.equals(requested + ".txt") || actual.startsWith(requested + ".");
+    }
+
+    /** SAF 문서 크기를 ContentResolver로 직접 조회한다(OpenableColumns.SIZE). 알 수 없으면 -1. */
+    private static long queryDocumentSize(Context ctx, Uri uri) {
+        android.database.Cursor c = null;
+        try {
+            c = ctx.getContentResolver().query(uri, new String[]{OpenableColumns.SIZE}, null, null, null);
+            if (c != null && c.moveToFirst() && !c.isNull(0)) return c.getLong(0);
+        } catch (Exception ignored) {
+        } finally {
+            if (c != null) {
+                try { c.close(); } catch (Exception ignored) {}
+            }
+        }
+        return -1L;
+    }
+
+    /**
+     * v0.2.4: SAF 텍스트 쓰기.
+     *  - "wt"(truncate) 우선, 공급자가 거부하면 "w"로 폴백
+     *  - 크기가 기대와 다르면(옛 내용이 뒤에 남았거나 0바이트로 깨짐) 파일을 지우고 새로 만들어 다시 쓴다.
+     */
     private static void safWriteText(Context ctx, String day, String name, String text) throws IOException {
         DocumentFile f = safFile(ctx, day, name, true);
         if (f == null) throw new IOException("폴더에 파일을 만들 수 없습니다: " + day + "/" + name);
-        OutputStream out = ctx.getContentResolver().openOutputStream(f.getUri(), "wt");
-        if (out == null) throw new IOException("출력 스트림을 열 수 없습니다: " + name);
+        byte[] data = text.getBytes(StandardCharsets.UTF_8);
+        if (writeAll(ctx, f.getUri(), data, "wt") && sizeMatchesOrUnknown(ctx, f.getUri(), data.length)) return;
+        if (writeAll(ctx, f.getUri(), data, "w") && sizeMatchesOrUnknown(ctx, f.getUri(), data.length)) return;
+        // 안전망: 기존 파일이 0바이트로 깨졌거나 쓰기가 계속 실패하면 지우고 새로 만들어 다시 쓴다.
+        try { f.delete(); } catch (Exception ignored) {}
+        DocumentFile fresh = safFile(ctx, day, name, true);
+        if (fresh == null) throw new IOException("폴더에 파일을 다시 만들 수 없습니다: " + day + "/" + name);
+        if (!writeAll(ctx, fresh.getUri(), data, "wt") && !writeAll(ctx, fresh.getUri(), data, "w")) {
+            throw new IOException("파일에 쓸 수 없습니다: " + name);
+        }
+    }
+
+    private static boolean writeAll(Context ctx, Uri uri, byte[] data, String mode) {
+        OutputStream out = null;
         try {
-            out.write(text.getBytes(StandardCharsets.UTF_8));
+            out = ctx.getContentResolver().openOutputStream(uri, mode);
+            if (out == null) return false;
+            out.write(data);
             out.flush();
+            out.close();
+            out = null;
+            return true;
+        } catch (Exception e) {
+            Log.w(TAG, "SAF 텍스트 쓰기 실패(" + mode + "): " + e);
+            return false;
         } finally {
             closeQuietly(out);
         }
+    }
+
+    /** 문서 크기를 알 수 없으면(-1) 통과, 알면 기대 길이와 같아야 통과. */
+    private static boolean sizeMatchesOrUnknown(Context ctx, Uri uri, long expectedBytes) {
+        long sz = queryDocumentSize(ctx, uri);
+        return sz < 0 || sz == expectedBytes;
+    }
+
+    /** 저장 오류를 화면(상태 카드)에 보이도록 RecorderStatus.lastError에 기록하고 Log.e를 남긴다. */
+    static void reportError(String where, String detail) {
+        String msg = where + (detail == null || detail.isEmpty() ? "" : ": " + detail);
+        RecorderStatus.lastError = msg;
+        Log.e(TAG, msg);
+    }
+
+    static void reportError(String where, Throwable t) {
+        String d = "";
+        if (t != null) {
+            d = (t.getMessage() != null && !t.getMessage().isEmpty()) ? t.getMessage() : t.getClass().getSimpleName();
+        }
+        String msg = where + (d.isEmpty() ? "" : ": " + d);
+        RecorderStatus.lastError = msg;
+        Log.e(TAG, msg, t);
     }
 
     private static String safReadText(Context ctx, String day, String name) {
@@ -236,6 +351,7 @@ public final class StorageManager {
             copy(in, bos);
             return new String(bos.toByteArray(), StandardCharsets.UTF_8);
         } catch (Exception e) {
+            reportError("저장 인덱스 읽기 실패(" + name + ")", e);
             return "";
         } finally {
             closeQuietly(in);
@@ -358,7 +474,9 @@ public final class StorageManager {
             o.put("bytes", bytes);
             appendLine(ctx, day, INDEX_FILE, o.toString());
             writeStats(ctx, day, computeStats(ctx, day));
-        } catch (Exception ignored) {}
+        } catch (Exception e) {
+            reportError("말소리 기록 저장 실패", e);
+        }
     }
 
     public static synchronized void appendSilence(Context ctx, String day, long startMs, long endMs) {
@@ -372,7 +490,9 @@ public final class StorageManager {
             o.put("duration_ms", dur);
             appendLine(ctx, day, INDEX_FILE, o.toString());
             writeStats(ctx, day, computeStats(ctx, day));
-        } catch (Exception ignored) {}
+        } catch (Exception e) {
+            reportError("무음 구간 기록 저장 실패", e);
+        }
     }
 
     public static synchronized void appendStatus(Context ctx, String day, long atMs, String event, String note) {
@@ -384,7 +504,9 @@ public final class StorageManager {
             o.put("note", note == null ? "" : note);
             appendLine(ctx, day, INDEX_FILE, o.toString());
             writeStats(ctx, day, computeStats(ctx, day));
-        } catch (Exception ignored) {}
+        } catch (Exception e) {
+            reportError("상태 기록 저장 실패(" + event + ")", e);
+        }
     }
 
     private static void appendLine(Context ctx, String day, String name, String line) throws IOException {
@@ -492,7 +614,9 @@ public final class StorageManager {
             o.put("compression_ratio", round(ratio, 4));
             o.put("saved_vs_raw_for_speech_pct", round(rawSpeechBytes > 0 ? (1.0 - ratio) * 100.0 : 0.0, 2));
             writeWholeFile(ctx, day, STATS_FILE, o.toString(2));
-        } catch (Exception ignored) {}
+        } catch (Exception e) {
+            reportError("일별 통계 저장 실패", e);
+        }
     }
 
     /** daily_stats.json이 있으면 읽고, 없으면 index.jsonl에서 계산해 만든다. */
@@ -531,7 +655,7 @@ public final class StorageManager {
                 for (DocumentFile d : children) {
                     String n = d.getName();
                     if (d.isDirectory() && n != null && n.matches(DAY_REGEX)) {
-                        DocumentFile idx = d.findFile(INDEX_FILE);
+                        DocumentFile idx = findNamed(d, INDEX_FILE);
                         if (idx != null && idx.isFile()) days.add(n);
                     }
                 }
@@ -616,6 +740,7 @@ public final class StorageManager {
             appendLine(ctx, day, NOTES_FILE, o.toString());
             return true;
         } catch (Exception e) {
+            reportError("메모 저장 실패", e);
             return false;
         }
     }
@@ -709,36 +834,79 @@ public final class StorageManager {
         if (!safActive(ctx)) return true;
         InputStream in = null;
         OutputStream out = null;
+        DocumentFile target = null;
+        boolean success = false;
         try {
             DocumentFile existing = safFile(ctx, day, localFile.getName(), false);
             if (existing != null) existing.delete();
-            DocumentFile target = safFile(ctx, day, localFile.getName(), true);
-            if (target == null) return false;
-            out = ctx.getContentResolver().openOutputStream(target.getUri(), "wt");
-            if (out == null) return false;
-            in = new FileInputStream(localFile);
-            copy(in, out);
-            out.flush();
-            closeQuietly(out);
-            out = null;
-            closeQuietly(in);
-            in = null;
+            target = safFile(ctx, day, localFile.getName(), true);
+            if (target == null) {
+                reportError("선택 폴더 저장 실패", "파일을 만들 수 없습니다: " + localFile.getName());
+                return false;
+            }
             long expected = localFile.length();
-            long written = target.length();
-            if (written != expected) {
-                target.delete();
+            long copied;
+            try {
+                out = openWriteStream(ctx, target.getUri(), localFile.getName());
+                in = new FileInputStream(localFile);
+                copied = copy(in, out);
+                out.flush();
+            } finally {
+                closeQuietly(out);
+                out = null;
+                closeQuietly(in);
+                in = null;
+            }
+            // v0.2.4: 핵심 검증은 스트림에 실제로 쓴 바이트 수(copied)와 원본 크기의 비교다.
+            // SAF DocumentFile.length()는 직후 0/이전 값을 돌려줄 수 있어 그 값으로 방금 쓴 파일을 지우면
+            // 저장이 통째로 사라진다(v0.2.3 버그). 0이면 보지 않고, 0보다 클 때만 보조 확인한다.
+            long reported = target.length();
+            if (reported <= 0) reported = queryDocumentSize(ctx, target.getUri());
+            if (!isCopySizeAcceptable(expected, copied, reported)) {
+                reportError("선택 폴더 저장 검증 실패",
+                        "원본 " + expected + "B · 복사 " + copied + "B · 공급자 보고 " + reported + "B (" + localFile.getName() + ")");
                 return false;
             }
             //noinspection ResultOfMethodCallIgnored
             localFile.delete();
             pruneEmptyDir(localFile.getParentFile());
+            success = true;
             return true;
         } catch (Exception e) {
+            reportError("선택 폴더 저장 실패", e);
             return false;
         } finally {
             closeQuietly(in);
             closeQuietly(out);
+            if (!success && target != null) {
+                try { target.delete(); } catch (Exception ignored) {}
+            }
         }
+    }
+
+    /**
+     * v0.2.4: SAF 복사 검증 정책(순수 자바 — 단위 테스트 대상).
+     *  - 실제로 쓴 바이트(copied)가 원본 크기(expected)와 같아야 한다.
+     *  - 공급자가 보고한 크기(reported)는 0 이하(0=미확인·캐시 지연, -1=조회 불가)이면 보지 않는다.
+     *    0보다 크면서 copied와 다를 때만 불일치로 본다.
+     */
+    public static boolean isCopySizeAcceptable(long expected, long copied, long reported) {
+        if (expected < 0 || copied != expected) return false;
+        if (reported <= 0) return true;
+        return reported == copied;
+    }
+
+    /** "wt"(truncate) 우선, 공급자가 거부하면 "w"로 다시 연다. */
+    private static OutputStream openWriteStream(Context ctx, Uri uri, String what) throws IOException {
+        try {
+            OutputStream o = ctx.getContentResolver().openOutputStream(uri, "wt");
+            if (o != null) return o;
+        } catch (Exception e) {
+            Log.w(TAG, "openOutputStream(wt) 실패 → w 재시도: " + what + " / " + e);
+        }
+        OutputStream o = ctx.getContentResolver().openOutputStream(uri, "w");
+        if (o == null) throw new IOException("출력 스트림을 열 수 없습니다: " + what);
+        return o;
     }
 
     private static void pruneEmptyDir(File dir) {
@@ -837,8 +1005,11 @@ public final class StorageManager {
         String n = fileName == null ? "" : fileName.toLowerCase(Locale.US);
         if (n.endsWith(".ogg")) return "audio/ogg";
         if (n.endsWith(".m4a")) return "audio/mp4";
-        if (n.endsWith(".jsonl")) return "text/plain";
-        if (n.endsWith(".json")) return "application/json";
+        // v0.2.4: .jsonl/.json 은 확장자에 맞는 MIME이 없다. text/plain 으로 만들면 Android ExternalStorageProvider가
+        // 이름이 MIME과 안 맞는다고 "index.jsonl.txt"처럼 .txt를 붙여 findFile("index.jsonl")이 계속 null이 된다.
+        // 확장자 없는 기본 MIME(application/octet-stream)으로 만들면 이름을 그대로 유지한다.
+        if (n.endsWith(".jsonl")) return "application/octet-stream";
+        if (n.endsWith(".json")) return "application/octet-stream";
         if (n.endsWith(".zip")) return "application/zip";
         return "application/octet-stream";
     }

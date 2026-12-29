@@ -220,6 +220,18 @@
             </LinearLayout>
         </LinearLayout>
 
+        <!-- v0.2.4: 저장 오류 경고 (lastError가 있을 때만 보인다) -->
+        <TextView
+            android:id="@+id/error_text"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="4dp"
+            android:layout_marginTop="10dp"
+            android:layout_marginEnd="4dp"
+            android:textColor="@color/amber"
+            android:textSize="12sp"
+            android:visibility="gone" />
+
         <!-- 오늘 요약 -->
         <LinearLayout
             android:layout_width="match_parent"
@@ -361,6 +373,16 @@
                     android:textSize="14sp"
                     android:textStyle="bold" />
             </LinearLayout>
+
+            <!-- v0.2.4: 아직 저장 전인 말소리 구간의 경과 시간 -->
+            <TextView
+                android:id="@+id/today_progress"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:textColor="@color/green"
+                android:textSize="12sp"
+                android:visibility="gone" />
 
             <TextView
                 android:layout_width="match_parent"

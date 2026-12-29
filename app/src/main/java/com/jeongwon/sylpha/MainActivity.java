@@ -49,6 +49,8 @@ public class MainActivity extends Activity {
     private TextView todaySize;
     private TextView todayCodec;
     private TextView todaySaved;
+    private TextView todayProgress;
+    private TextView errorText;
     private TextView daysEmpty;
     private LinearLayout daysContainer;
     private TextView pathText;
@@ -94,6 +96,8 @@ public class MainActivity extends Activity {
         todaySize = findViewById(R.id.today_size);
         todayCodec = findViewById(R.id.today_codec);
         todaySaved = findViewById(R.id.today_saved);
+        todayProgress = findViewById(R.id.today_progress);
+        errorText = findViewById(R.id.error_text);
         daysEmpty = findViewById(R.id.days_empty);
         daysContainer = findViewById(R.id.days_container);
         pathText = findViewById(R.id.path_text);
@@ -438,6 +442,29 @@ public class MainActivity extends Activity {
             codecLabel = Prefs.codecLabel("opus", Prefs.getBitrateBps(this));
         }
         heroMeta.setText("16 kHz · " + codecLabel);
+
+        // v0.2.4: 저장 오류가 있으면 상단 상태 카드 아래에 작은 경고 문구로 보여 준다(조용히 삼키지 않는다).
+        String err = RecorderStatus.lastError;
+        if (errorText != null) {
+            if (err != null && !err.trim().isEmpty()) {
+                errorText.setText("⚠ " + err.trim());
+                errorText.setVisibility(View.VISIBLE);
+            } else {
+                errorText.setVisibility(View.GONE);
+            }
+        }
+
+        // v0.2.4: 아직 닫히지 않아 저장 전인 말소리 구간의 경과 시간을 표시한다.
+        if (todayProgress != null) {
+            long openStart = RecorderStatus.openSegmentStartMs;
+            if (running && st == RecorderStatus.STATE_RECORDING && openStart > 0) {
+                long openMs = Math.max(0L, System.currentTimeMillis() - openStart);
+                todayProgress.setText("지금 말소리 구간 저장 중 · " + Formats.formatDuration(openMs));
+                todayProgress.setVisibility(View.VISIBLE);
+            } else {
+                todayProgress.setVisibility(View.GONE);
+            }
+        }
 
         if (running) {
             btnToggle.setText("녹음 중지");
